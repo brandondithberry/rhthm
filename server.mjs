@@ -5,6 +5,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { parseICS, buildICSFromState, normalizeTimeZone } from './ics.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -19,14 +20,14 @@ function isPrivateOrReservedIP(ip) {
     if (a === 169 && b === 254) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a === 100 && b >= 64 && b <= 127) return true;
     if (a >= 224) return true;
     return false;
   }
   if (net.isIPv6(ip)) {
     const low = ip.toLowerCase();
     if (low === '::' || low === '::1') return true;
-    if (low.startsWith('fc') || low.startsWith('fd')) return true; // ULA
+    if (low.startsWith('fc') || low.startsWith('fd')) return true;
     if (low.startsWith('fe80:') || low.startsWith('fe8') || low.startsWith('fe9') || low.startsWith('fea') || low.startsWith('feb')) return true;
     if (low.startsWith('ff')) return true;
     return false;
@@ -34,11 +35,30 @@ function isPrivateOrReservedIP(ip) {
   return true;
 }
 
-async function assertSafeExternalUrl(rawUrl) {
+function normalizeCalendarUrl(rawUrl) {
   let normalized = String(rawUrl || '').trim();
-  if (/^webcal:\/\//i.test(normalized)) {
+  if (/^webcals:\/\//i.test(normalized)) {
+    normalized = normalized.replace(/^webcals:\/\//i, 'https://');
+  } else if (/^webcal:\/\//i.test(normalized)) {
     normalized = normalized.replace(/^webcal:\/\//i, 'https://');
   }
+  return normalized;
+}
+
+function detectProvider(rawUrl, explicit = '') {
+  if (explicit === 'google' || explicit === 'apple' || explicit === 'ics') return explicit;
+  const low = String(rawUrl || '').trim().toLowerCase();
+  if (low.startsWith('webcal://') || low.startsWith('webcals://')) return 'apple';
+  try {
+    const host = new URL(normalizeCalendarUrl(low)).hostname.toLowerCase();
+    if (host.includes('icloud.com') || host.includes('apple.com')) return 'apple';
+    if (host.includes('google.com') || host.includes('googleusercontent.com')) return 'google';
+  } catch {}
+  return 'ics';
+}
+
+async function assertSafeExternalUrl(rawUrl, { allowLocalForTest = false } = {}) {
+  const normalized = normalizeCalendarUrl(rawUrl);
   let parsed;
   try {
     parsed = new URL(normalized);
@@ -48,6 +68,8 @@ async function assertSafeExternalUrl(rawUrl) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw Object.assign(new Error('Only http/https/webcal URLs are allowed'), { statusCode: 400 });
   }
+  if (allowLocalForTest) return parsed.toString();
+
   const host = parsed.hostname.toLowerCase();
   if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
     throw Object.assign(new Error('Local/private hostnames are blocked'), { statusCode: 403 });
@@ -68,6 +90,55 @@ async function assertSafeExternalUrl(rawUrl) {
     throw Object.assign(new Error('Resolved IP address is private or disallowed'), { statusCode: 403 });
   }
   return parsed.toString();
+}
+
+async function fetchSafeICS(rawUrl, { allowLocalForTest = false } = {}) {
+  let currentUrl = await assertSafeExternalUrl(rawUrl, { allowLocalForTest });
+  const maxRedirects = 5;
+
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const upstream = await fetch(currentUrl, {
+        signal: controller.signal,
+        redirect: 'manual',
+        headers: {
+          'User-Agent': 'RHTHM-CalendarSync/1.0',
+          'Accept': 'text/calendar, text/plain;q=0.9, */*;q=0.5'
+        }
+      });
+
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const loc = upstream.headers.get('location');
+        if (!loc) {
+          throw Object.assign(new Error('Redirect response missing Location header'), { statusCode: 502 });
+        }
+        const resolved = new URL(loc, currentUrl).toString();
+        currentUrl = await assertSafeExternalUrl(resolved, { allowLocalForTest });
+        continue;
+      }
+
+      if (!upstream.ok) {
+        throw Object.assign(new Error(`Calendar feed returned HTTP ${upstream.status}`), { statusCode: 502 });
+      }
+
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length > 10 * 1024 * 1024) {
+        throw Object.assign(new Error('Calendar feed exceeds 10MB limit'), { statusCode: 413 });
+      }
+
+      const text = buf.toString('utf8');
+      if (!text.includes('BEGIN:VCALENDAR')) {
+        throw Object.assign(new Error('URL did not return a valid .ics calendar feed (missing BEGIN:VCALENDAR). Check that you copied the secret iCal / webcal address.'), { statusCode: 400 });
+      }
+      return text;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  throw Object.assign(new Error('Too many redirects fetching calendar feed'), { statusCode: 502 });
 }
 
 function readJsonBody(req, maxBytes = 5 * 1024 * 1024) {
@@ -95,43 +166,6 @@ function readJsonBody(req, maxBytes = 5 * 1024 * 1024) {
   });
 }
 
-function buildICSFromState(state) {
-  const escICS = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//RHTHM Family Hub//EN',
-    `X-WR-CALNAME:${escICS(state?.settings?.familyName || 'RHTHM Family Calendar')}`
-  ];
-  const events = Array.isArray(state?.events) ? state.events : [];
-  for (const ev of events) {
-    if (!ev?.date || !ev?.title) continue;
-    const ymd = String(ev.date).replace(/-/g, '');
-    lines.push('BEGIN:VEVENT');
-    lines.push(`UID:${ev.id || randomUUID()}@rhthm.local`);
-    if (ev.allDay || !ev.startTime) {
-      lines.push(`DTSTART;VALUE=DATE:${ymd}`);
-    } else {
-      const st = String(ev.startTime).replace(':', '') + '00';
-      lines.push(`DTSTART:${ymd}T${st}`);
-      if (ev.endTime) {
-        const et = String(ev.endTime).replace(':', '') + '00';
-        lines.push(`DTEND:${ymd}T${et}`);
-      }
-    }
-    if (ev.repeat === 'daily') lines.push('RRULE:FREQ=DAILY');
-    else if (ev.repeat === 'weekly') lines.push('RRULE:FREQ=WEEKLY');
-    else if (ev.repeat === 'biweekly') lines.push('RRULE:FREQ=WEEKLY;INTERVAL=2');
-    else if (ev.repeat === 'monthly') lines.push('RRULE:FREQ=MONTHLY');
-    lines.push(`SUMMARY:${escICS(ev.title)}`);
-    if (ev.location) lines.push(`LOCATION:${escICS(ev.location)}`);
-    if (ev.notes) lines.push(`DESCRIPTION:${escICS(ev.notes)}`);
-    lines.push('END:VEVENT');
-  }
-  lines.push('END:VCALENDAR');
-  return lines.join('\r\n') + '\r\n';
-}
-
 function sendJson(res, status, obj) {
   const body = JSON.stringify(obj);
   res.writeHead(status, {
@@ -141,7 +175,11 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
-export async function createServer({ dataDir = path.join(__dirname, 'data') } = {}) {
+export async function createServer({
+  dataDir = path.join(__dirname, 'data'),
+  autoSyncMs = 15 * 60 * 1000,
+  allowLocalIcsForTest = false
+} = {}) {
   const photosDir = path.join(dataDir, 'photos');
   const statePath = path.join(dataDir, 'hearth-state.json');
   await fs.mkdir(photosDir, { recursive: true });
@@ -173,6 +211,99 @@ export async function createServer({ dataDir = path.join(__dirname, 'data') } = 
     }
   }
 
+  async function saveAndBroadcast(clientId = '') {
+    revision += 1;
+    const tmpPath = statePath + '.' + randomUUID() + '.tmp';
+    await fs.writeFile(tmpPath, JSON.stringify({ revision, state: persistedState }, null, 2), 'utf8');
+    await fs.rename(tmpPath, statePath);
+    broadcastState(clientId);
+  }
+
+  function ensureStateObject() {
+    if (!persistedState || typeof persistedState !== 'object') {
+      persistedState = {
+        settings: { familyName: 'Our Family', timeZone: 'America/Los_Angeles' },
+        members: [],
+        events: [],
+        icsSubscriptions: []
+      };
+    }
+    if (!Array.isArray(persistedState.events)) persistedState.events = [];
+    if (!Array.isArray(persistedState.icsSubscriptions)) persistedState.icsSubscriptions = [];
+    if (!persistedState.settings || typeof persistedState.settings !== 'object') persistedState.settings = {};
+  }
+
+  async function syncOneSubscription({ id, url, name, provider, memberId, timeZone }, { commit = true } = {}) {
+    ensureStateObject();
+    const existing = id ? persistedState.icsSubscriptions.find(s => s.id === id) : null;
+    const feedUrl = String(url || existing?.url || '').trim();
+    if (!feedUrl) throw Object.assign(new Error('Calendar URL is required'), { statusCode: 400 });
+
+    const subId = existing?.id || id || ('sub_' + randomUUID().slice(0, 8));
+    const resolvedProvider = detectProvider(feedUrl, provider || existing?.provider);
+    const resolvedMemberId = memberId !== undefined ? memberId : (existing?.memberId || persistedState.members?.[0]?.id || null);
+    const tz = normalizeTimeZone(timeZone || persistedState.settings.timeZone || 'America/Los_Angeles');
+
+    const icsText = await fetchSafeICS(feedUrl, { allowLocalForTest: allowLocalIcsForTest });
+    const parsed = parseICS(icsText, {
+      memberId: resolvedMemberId,
+      subId,
+      targetTimeZone: tz
+    });
+
+    persistedState.events = persistedState.events.filter(ev => ev.subId !== subId);
+    persistedState.events.push(...parsed.events);
+
+    let defaultHost = 'Calendar';
+    try { defaultHost = new URL(normalizeCalendarUrl(feedUrl)).hostname; } catch {}
+
+    const resolvedName = String(name || '').trim() || existing?.name || parsed.calendarName || defaultHost;
+    const nowIso = new Date().toISOString();
+    const nowDisplay = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hour: 'numeric',
+      minute: '2-digit'
+    }).format(new Date());
+
+    const subRecord = {
+      id: subId,
+      name: resolvedName,
+      url: feedUrl,
+      provider: resolvedProvider,
+      memberId: resolvedMemberId,
+      eventCount: parsed.events.length,
+      lastSynced: nowDisplay,
+      lastSyncedIso: nowIso,
+      lastError: null
+    };
+
+    const idx = persistedState.icsSubscriptions.findIndex(s => s.id === subId);
+    if (idx >= 0) persistedState.icsSubscriptions[idx] = subRecord;
+    else persistedState.icsSubscriptions.push(subRecord);
+
+    if (commit) await saveAndBroadcast('server-sync');
+    return { subscription: subRecord, eventCount: parsed.events.length };
+  }
+
+  async function syncAllSubscriptions() {
+    ensureStateObject();
+    const results = [];
+    let changed = false;
+    for (const sub of [...persistedState.icsSubscriptions]) {
+      try {
+        const res = await syncOneSubscription(sub, { commit: false });
+        results.push({ id: sub.id, ok: true, eventCount: res.eventCount });
+        changed = true;
+      } catch (err) {
+        sub.lastError = err?.message || 'Sync failed';
+        results.push({ id: sub.id, ok: false, error: sub.lastError });
+        changed = true;
+      }
+    }
+    if (changed) await saveAndBroadcast('server-sync');
+    return results;
+  }
+
   const heartbeat = setInterval(() => {
     for (const res of sseClients) {
       try {
@@ -183,6 +314,16 @@ export async function createServer({ dataDir = path.join(__dirname, 'data') } = 
     }
   }, 25000);
   heartbeat.unref();
+
+  let autoSyncTimer = null;
+  if (autoSyncMs > 0) {
+    autoSyncTimer = setInterval(() => {
+      if (persistedState?.icsSubscriptions?.length) {
+        syncAllSubscriptions().catch(() => {});
+      }
+    }, autoSyncMs);
+    autoSyncTimer.unref();
+  }
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -230,12 +371,8 @@ export async function createServer({ dataDir = path.join(__dirname, 'data') } = 
           return;
         }
         persistedState = nextState;
-        revision += 1;
-        const tmpPath = statePath + '.' + randomUUID() + '.tmp';
-        await fs.writeFile(tmpPath, JSON.stringify({ revision, state: persistedState }, null, 2), 'utf8');
-        await fs.rename(tmpPath, statePath);
         const clientId = String(req.headers['x-hearth-client'] || '');
-        broadcastState(clientId);
+        await saveAndBroadcast(clientId);
         sendJson(res, 200, { ok: true, revision });
         return;
       }
@@ -256,7 +393,8 @@ export async function createServer({ dataDir = path.join(__dirname, 'data') } = 
       }
 
       if (req.method === 'GET' && pathname === '/api/export.ics') {
-        const ics = buildICSFromState(persistedState || {});
+        const includeDinners = urlObj.searchParams.get('dinners') !== '0';
+        const ics = buildICSFromState(persistedState || {}, { includeDinners });
         res.writeHead(200, {
           'Content-Type': 'text/calendar; charset=utf-8',
           'Content-Disposition': 'attachment; filename="rhthm-family-calendar.ics"'
@@ -267,28 +405,31 @@ export async function createServer({ dataDir = path.join(__dirname, 'data') } = 
 
       if (req.method === 'POST' && pathname === '/api/ics/fetch') {
         const body = await readJsonBody(req, 64 * 1024);
-        const safeUrl = await assertSafeExternalUrl(body?.url);
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 10000);
-        try {
-          const upstream = await fetch(safeUrl, { signal: controller.signal, redirect: 'manual' });
-          if (upstream.status >= 300 && upstream.status < 400) {
-            sendJson(res, 400, { error: 'Redirects on .ics feed URLs are not supported; use final feed URL' });
-            return;
-          }
-          if (!upstream.ok) {
-            sendJson(res, 502, { error: `Upstream feed returned ${upstream.status}` });
-            return;
-          }
-          const buf = Buffer.from(await upstream.arrayBuffer());
-          if (buf.length > 2 * 1024 * 1024) {
-            sendJson(res, 413, { error: 'ICS feed exceeds 2MB limit' });
-            return;
-          }
-          sendJson(res, 200, { icsText: buf.toString('utf8') });
-        } finally {
-          clearTimeout(timeout);
-        }
+        const icsText = await fetchSafeICS(body?.url, { allowLocalForTest: allowLocalIcsForTest });
+        sendJson(res, 200, { icsText });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/calendars/sync') {
+        const body = await readJsonBody(req, 64 * 1024);
+        const result = await syncOneSubscription(body || {});
+        sendJson(res, 200, { ok: true, ...result, revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/calendars/sync-all') {
+        const results = await syncAllSubscriptions();
+        sendJson(res, 200, { ok: true, results, revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'DELETE' && pathname.startsWith('/api/calendars/')) {
+        const id = decodeURIComponent(pathname.slice('/api/calendars/'.length));
+        ensureStateObject();
+        persistedState.icsSubscriptions = persistedState.icsSubscriptions.filter(s => s.id !== id);
+        persistedState.events = persistedState.events.filter(ev => ev.subId !== id);
+        await saveAndBroadcast('server-sync');
+        sendJson(res, 200, { ok: true, revision, state: persistedState });
         return;
       }
 
@@ -339,7 +480,10 @@ export async function createServer({ dataDir = path.join(__dirname, 'data') } = 
     }
   });
 
-  server.on('close', () => clearInterval(heartbeat));
+  server.on('close', () => {
+    clearInterval(heartbeat);
+    if (autoSyncTimer) clearInterval(autoSyncTimer);
+  });
   return server;
 }
 

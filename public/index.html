@@ -213,7 +213,9 @@ Steps:
         gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>',
         film: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4"/>',
         gamepad: '<line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/>',
-        award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>'
+        award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>',
+        refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+        copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>'
       };
       return `<svg class="${cls} shrink-0 inline-block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ''}</svg>`;
     }
@@ -737,6 +739,7 @@ Steps:
         settings: {
           familyName: 'The Parker Family',
           weatherNote: '58°F · Sunny',
+          timeZone: (typeof Intl !== 'undefined' && Intl.DateTimeFormat().resolvedOptions().timeZone) || 'America/Los_Angeles',
           pin: '1234',
           parentLock: false,
           firstDay: 'mon',
@@ -1037,15 +1040,27 @@ Steps:
 
     function eventOccursOn(ev, targetIso) {
       if (!ev.date) return false;
+      if (Array.isArray(ev.exdates) && ev.exdates.includes(targetIso)) return false;
       if (ev.date === targetIso) return true;
+      if (ev.endDate && targetIso >= ev.date && targetIso <= ev.endDate) return true;
       if (!ev.repeat || ev.repeat === 'none') return false;
       if (targetIso < ev.date) return false;
+      if (ev.until && targetIso > ev.until) return false;
       const start = parseLocalDate(ev.date);
       const target = parseLocalDate(targetIso);
       const diffDays = Math.round((target - start) / 86400000);
       if (ev.repeat === 'daily') return true;
-      if (ev.repeat === 'weekly') return diffDays % 7 === 0;
-      if (ev.repeat === 'biweekly') return diffDays % 14 === 0;
+      if (ev.repeat === 'weekly' || ev.repeat === 'biweekly') {
+        if (Array.isArray(ev.byDay) && ev.byDay.length) {
+          if (!ev.byDay.includes(target.getDay())) return false;
+          if (ev.repeat === 'weekly') return true;
+          const startWeekStart = parseLocalDate(getStartOfWeek(ev.date, 'sun'));
+          const targetWeekStart = parseLocalDate(getStartOfWeek(targetIso, 'sun'));
+          const diffWeeks = Math.round((targetWeekStart - startWeekStart) / (7 * 86400000));
+          return diffWeeks % 2 === 0;
+        }
+        return ev.repeat === 'weekly' ? diffDays % 7 === 0 : diffDays % 14 === 0;
+      }
       if (ev.repeat === 'monthly') return start.getDate() === target.getDate();
       return false;
     }
@@ -1272,30 +1287,52 @@ Steps:
     function parseICS(icsText, defaultMemberId) {
       const unfolded = String(icsText || '').replace(/\r?\n[ \t]/g, '');
       const lines = unfolded.split(/\r?\n/);
-      const events = [];
+      const stack = [];
       let cur = null;
+      const rawEvents = [];
 
       for (const raw of lines) {
         const line = raw.trim();
-        if (line === 'BEGIN:VEVENT') { cur = {}; continue; }
-        if (line === 'END:VEVENT') {
-          if (cur && cur.summary && cur.dtstart) events.push(convertVEvent(cur, defaultMemberId));
-          cur = null;
+        if (!line) continue;
+        if (line.toUpperCase().startsWith('BEGIN:')) {
+          const comp = line.slice(6).trim().toUpperCase();
+          stack.push(comp);
+          if (comp === 'VEVENT' && stack.length === 2) cur = { exdates: [] };
           continue;
         }
-        if (!cur) continue;
+        if (line.toUpperCase().startsWith('END:')) {
+          const comp = line.slice(4).trim().toUpperCase();
+          if (comp === 'VEVENT' && cur && stack[stack.length - 1] === 'VEVENT') {
+            rawEvents.push(cur);
+            cur = null;
+          }
+          stack.pop();
+          continue;
+        }
+        if (stack[stack.length - 1] !== 'VEVENT' || !cur) continue;
         const colonIdx = line.indexOf(':');
         if (colonIdx === -1) continue;
-        const prop = line.slice(0, colonIdx).toUpperCase().split(';')[0];
-        const val = line.slice(colonIdx + 1).replace(/\\n/g, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';');
-        if (prop === 'SUMMARY') cur.summary = val;
+        const keyPart = line.slice(0, colonIdx);
+        const prop = keyPart.toUpperCase().split(';')[0];
+        const val = line.slice(colonIdx + 1).replace(/\\n/gi, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\');
+        if (prop === 'STATUS') cur.status = val.trim().toUpperCase();
+        else if (prop === 'SUMMARY') cur.summary = val;
         else if (prop === 'DTSTART') cur.dtstart = val;
         else if (prop === 'DTEND') cur.dtend = val;
         else if (prop === 'LOCATION') cur.location = val;
         else if (prop === 'DESCRIPTION') cur.description = val;
         else if (prop === 'RRULE') cur.rrule = val;
+        else if (prop === 'EXDATE') {
+          val.split(',').forEach(x => {
+            const p = parseICSDateVal(x.trim());
+            if (p?.date) cur.exdates.push(p.date);
+          });
+        }
       }
-      return events;
+
+      return rawEvents
+        .filter(v => v.summary && v.dtstart && v.status !== 'CANCELLED')
+        .map(v => convertVEvent(v, defaultMemberId));
     }
 
     function parseICSDateVal(val) {
@@ -1318,17 +1355,38 @@ Steps:
     function convertVEvent(v, defaultMemberId) {
       const start = parseICSDateVal(v.dtstart);
       const end = v.dtend ? parseICSDateVal(v.dtend) : null;
+      let endDate = start.date;
+      if (start.allDay && end?.date && end.date > start.date) {
+        const inc = addDays(end.date, -1);
+        if (inc >= start.date) endDate = inc;
+      }
+
+      const dayCodes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
       let repeat = 'none';
+      let byDay = null;
+      let until = '';
       if (v.rrule) {
         if (/FREQ=DAILY/i.test(v.rrule)) repeat = 'daily';
         else if (/FREQ=WEEKLY/i.test(v.rrule) && /INTERVAL=2/i.test(v.rrule)) repeat = 'biweekly';
         else if (/FREQ=WEEKLY/i.test(v.rrule)) repeat = 'weekly';
         else if (/FREQ=MONTHLY/i.test(v.rrule)) repeat = 'monthly';
+
+        const bd = v.rrule.match(/BYDAY=([^;]+)/i);
+        if (bd && (repeat === 'weekly' || repeat === 'biweekly')) {
+          const days = bd[1].toUpperCase().split(',').map(t => dayCodes.indexOf(t.replace(/^[+-]?\d+/, ''))).filter(n => n >= 0);
+          if (days.length) byDay = days;
+        }
+        const un = v.rrule.match(/UNTIL=([^;]+)/i);
+        if (un) {
+          const pu = parseICSDateVal(un[1]);
+          if (pu?.date) until = pu.date;
+        }
       }
       return {
         id: uid('ev'),
         title: v.summary,
         date: start.date,
+        ...(endDate !== start.date ? { endDate } : {}),
         startTime: start.time,
         endTime: end && !end.allDay ? end.time : '',
         allDay: start.allDay,
@@ -1336,12 +1394,16 @@ Steps:
         location: v.location || '',
         notes: (v.description || '').slice(0, 240),
         repeat,
+        ...(byDay ? { byDay } : {}),
+        ...(until ? { until } : {}),
+        ...(v.exdates?.length ? { exdates: [...new Set(v.exdates)] } : {}),
         selected: true
       };
     }
 
     function buildICSExport() {
       const escICS = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+      const dayCodes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
       const lines = [
         'BEGIN:VCALENDAR',
         'VERSION:2.0',
@@ -1354,18 +1416,41 @@ Steps:
         lines.push(`UID:${ev.id}@rhthm.local`);
         if (ev.allDay || !ev.startTime) {
           lines.push(`DTSTART;VALUE=DATE:${ymd}`);
+          if (ev.endDate && ev.endDate >= ev.date) {
+            lines.push(`DTEND;VALUE=DATE:${addDays(ev.endDate, 1).replace(/-/g, '')}`);
+          }
         } else {
           const st = ev.startTime.replace(':', '') + '00';
           lines.push(`DTSTART:${ymd}T${st}`);
-          if (ev.endTime) lines.push(`DTEND:${ymd}T${ev.endTime.replace(':', '')}00`);
+          if (ev.endTime) lines.push(`DTEND:${(ev.endDate || ev.date).replace(/-/g, '')}T${ev.endTime.replace(':', '')}00`);
         }
-        if (ev.repeat === 'daily') lines.push('RRULE:FREQ=DAILY');
-        else if (ev.repeat === 'weekly') lines.push('RRULE:FREQ=WEEKLY');
-        else if (ev.repeat === 'biweekly') lines.push('RRULE:FREQ=WEEKLY;INTERVAL=2');
-        else if (ev.repeat === 'monthly') lines.push('RRULE:FREQ=MONTHLY');
+        const rrule = [];
+        if (ev.repeat === 'daily') rrule.push('FREQ=DAILY');
+        else if (ev.repeat === 'weekly') rrule.push('FREQ=WEEKLY');
+        else if (ev.repeat === 'biweekly') rrule.push('FREQ=WEEKLY;INTERVAL=2');
+        else if (ev.repeat === 'monthly') rrule.push('FREQ=MONTHLY');
+        if (rrule.length && Array.isArray(ev.byDay) && ev.byDay.length) {
+          const codes = ev.byDay.map(n => dayCodes[n]).filter(Boolean);
+          if (codes.length) rrule.push(`BYDAY=${codes.join(',')}`);
+        }
+        if (rrule.length && ev.until) rrule.push(`UNTIL=${String(ev.until).replace(/-/g, '')}T235959Z`);
+        if (rrule.length) lines.push(`RRULE:${rrule.join(';')}`);
         lines.push(`SUMMARY:${escICS(ev.title)}`);
         if (ev.location) lines.push(`LOCATION:${escICS(ev.location)}`);
         if (ev.notes) lines.push(`DESCRIPTION:${escICS(ev.notes)}`);
+        lines.push('END:VEVENT');
+      });
+      Object.entries(state.mealPlans || {}).forEach(([k, plan]) => {
+        if (!k.endsWith('_dinner') || !plan) return;
+        const dateIso = k.slice(0, -'_dinner'.length);
+        const rec = plan.recipeId ? state.recipes.find(r => r.id === plan.recipeId) : null;
+        const title = rec ? rec.title : plan.customTitle;
+        if (!title) return;
+        lines.push('BEGIN:VEVENT');
+        lines.push(`UID:dinner-${dateIso}@rhthm.local`);
+        lines.push(`DTSTART;VALUE=DATE:${dateIso.replace(/-/g, '')}`);
+        lines.push(`DTEND;VALUE=DATE:${addDays(dateIso, 1).replace(/-/g, '')}`);
+        lines.push(`SUMMARY:${escICS('Dinner: ' + title)}`);
         lines.push('END:VEVENT');
       });
       lines.push('END:VCALENDAR');
@@ -2283,7 +2368,7 @@ Steps:
           body: `
             <div class="space-y-6">
               <form id="settings-form" class="space-y-4">
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Family Display Name</label>
                     <input id="set-name" value="${esc(state.settings.familyName)}" required
@@ -2292,6 +2377,11 @@ Steps:
                   <div>
                     <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Weather / Status</label>
                     <input id="set-weather" value="${esc(state.settings.weatherNote)}"
+                      class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Time Zone (Calendar Sync)</label>
+                    <input id="set-tz" value="${esc(state.settings.timeZone || 'America/Los_Angeles')}" placeholder="America/Los_Angeles"
                       class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
                   </div>
                 </div>
@@ -2390,6 +2480,7 @@ Steps:
               e.preventDefault();
               state.settings.familyName = document.getElementById('set-name').value.trim() || 'Our Family';
               state.settings.weatherNote = document.getElementById('set-weather').value.trim();
+              state.settings.timeZone = document.getElementById('set-tz').value.trim() || 'America/Los_Angeles';
               state.settings.firstDay = document.getElementById('set-firstday').value;
               state.settings.timeFormat = document.getElementById('set-clock').value;
               state.settings.pin = document.getElementById('set-pin').value.trim() || '1234';
@@ -2516,6 +2607,219 @@ Steps:
           }
         });
       });
+    }
+
+    function openCalendarSyncModal(initialProvider = 'google') {
+      let activeProvider = initialProvider;
+      const guides = {
+        google: {
+          title: 'Google Calendar',
+          steps: 'Open Google Calendar on desktop -> Settings (gear) -> select your calendar under "Settings for my calendars" -> "Integrate calendar" -> copy <strong>Secret address in iCal format</strong>.',
+          placeholder: 'Paste Google Secret iCal address (.ics)...'
+        },
+        apple: {
+          title: 'Apple iCloud Calendar',
+          steps: 'Open Apple Calendar on iPhone, Mac, or iCloud.com -> tap <strong>(i)</strong> next to your calendar -> enable <strong>Public Calendar</strong> -> copy the <strong>webcal://</strong> link.',
+          placeholder: 'Paste Apple iCloud webcal:// link...'
+        },
+        ics: {
+          title: 'Other Calendar (.ics)',
+          steps: 'Paste any Outlook, Cozi, TeamSnap, or school <strong>.ics</strong> or <strong>webcal://</strong> feed URL to auto-sync into RHTHM.',
+          placeholder: 'Paste .ics or webcal:// calendar URL...'
+        }
+      };
+
+      const renderModalContent = () => {
+        const g = guides[activeProvider] || guides.google;
+        const canSubscribeOut = !!API_BASE && typeof window.location === 'object' && window.location.protocol.startsWith('http');
+        const exportHttpUrl = canSubscribeOut ? `${window.location.origin}/api/export.ics` : '';
+        const exportWebcalUrl = canSubscribeOut ? `webcal://${window.location.host}/api/export.ics` : '';
+
+        openModal({
+          title: 'Connect Google & Apple Calendars',
+          maxWidth: 'max-w-2xl',
+          body: `
+            <div class="space-y-5">
+              <!-- Provider Selector -->
+              <div class="inline-flex rounded-xl border border-[var(--h-border)] bg-[var(--h-subtle)] p-1 text-xs">
+                ${[['google', 'Google Calendar'], ['apple', 'Apple iCloud'], ['ics', 'Other (.ics)']].map(([id, lbl]) => `
+                  <button type="button" data-sync-prov="${id}" class="px-3 py-1.5 rounded-lg font-medium transition-all ${activeProvider === id ? 'bg-[var(--h-surface)] text-[var(--h-ink)] shadow-sm' : 'text-[var(--h-muted)] hover:text-[var(--h-ink)]'}">${lbl}</button>
+                `).join('')}
+              </div>
+
+              <!-- Setup Instructions -->
+              <div class="p-3.5 rounded-xl bg-[var(--h-bg)] border border-[var(--h-border)] text-xs text-[var(--h-muted)] leading-relaxed">
+                <div class="font-semibold text-[var(--h-ink)] mb-1">How to get your ${esc(g.title)} link</div>
+                <p>${g.steps}</p>
+              </div>
+
+              ${API_BASE ? `
+                <form id="modal-cal-sync-form" class="space-y-3">
+                  <div>
+                    <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Calendar Feed URL</label>
+                    <input id="mcs-url" type="text" required placeholder="${esc(g.placeholder)}"
+                      class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Calendar Label (optional)</label>
+                      <input id="mcs-name" type="text" placeholder="e.g. Sarah Work or Family iCloud"
+                        class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Assign Events To</label>
+                      <select id="mcs-member" class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm">
+                        ${state.members.map(m => `<option value="${esc(m.id)}" ${ui.icsTargetMemberId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+                      </select>
+                    </div>
+                  </div>
+                  <div class="flex items-center justify-between gap-2 pt-1">
+                    <span class="text-xs text-[var(--h-muted)]">Auto-syncs every 15 min on server</span>
+                    <button type="submit" id="mcs-submit" class="px-4 py-2 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-semibold">
+                      Connect & Sync
+                    </button>
+                  </div>
+                </form>
+
+                ${state.icsSubscriptions.length > 0 ? `
+                  <div class="border-t border-[var(--h-border)] pt-4 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                      <h3 class="text-sm font-semibold">Connected Calendars (${state.icsSubscriptions.length})</h3>
+                      <button type="button" id="mcs-sync-all" class="px-2.5 py-1 rounded-lg border border-[var(--h-border-strong)] text-xs font-medium hover:bg-[var(--h-subtle)] inline-flex items-center gap-1">
+                        ${icon('refresh', 'w-3.5 h-3.5')} Sync All
+                      </button>
+                    </div>
+                    <div class="divide-y divide-[var(--h-border)] border border-[var(--h-border)] rounded-xl overflow-hidden">
+                      ${state.icsSubscriptions.map(sub => {
+                        const prov = detectCalendarProvider(sub.url, sub.provider);
+                        const mem = sub.memberId ? getMember(sub.memberId) : null;
+                        return `
+                          <div class="px-3.5 py-2.5 bg-[var(--h-surface)] flex items-center justify-between gap-3 text-xs">
+                            <div class="min-w-0">
+                              <div class="flex items-center gap-1.5">
+                                <span class="px-1.5 py-0.5 rounded h-chip-soft text-xs font-medium">${esc(providerLabel(prov))}</span>
+                                <span class="font-semibold text-sm truncate">${esc(sub.name || sub.url)}</span>
+                              </div>
+                              <div class="text-[var(--h-muted)] mt-0.5">
+                                ${mem ? `${esc(mem.name)} · ` : ''}${sub.eventCount ?? 0} events · Last synced ${esc(sub.lastSynced || 'Never')}
+                              </div>
+                              ${sub.lastError ? `<div class="text-[var(--h-error)] mt-0.5 truncate">${esc(sub.lastError)}</div>` : ''}
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                              <button type="button" data-mcs-sync="${esc(sub.id)}" class="px-2.5 py-1 rounded-lg border border-[var(--h-border-strong)] hover:bg-[var(--h-subtle)] font-medium">Sync</button>
+                              <button type="button" data-mcs-del="${esc(sub.id)}" class="px-2.5 py-1 rounded-lg h-error-soft border font-medium">Disconnect</button>
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+              ` : `
+                <div class="p-3.5 rounded-xl h-warning-soft border text-xs space-y-1">
+                  <div class="font-semibold">Standalone Preview Mode</div>
+                  <p>One-time <strong>.ics file import & export</strong> work in the Import tab. Live URL auto-sync for Google & Apple Calendar activates on your hosted RHTHM server.</p>
+                </div>
+              `}
+
+              <!-- Outbound Subscribe Section -->
+              <div class="border-t border-[var(--h-border)] pt-4 space-y-2.5">
+                <h3 class="text-sm font-semibold">Add RHTHM to Apple or Google Calendar</h3>
+                <p class="text-xs text-[var(--h-muted)]">Subscribe from your phone or computer to see RHTHM family events and planned dinners inside your personal calendar app.</p>
+                ${canSubscribeOut ? `
+                  <div class="flex flex-col sm:flex-row gap-2">
+                    <input id="mcs-export-url" readonly value="${esc(exportHttpUrl)}" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--h-border)] bg-[var(--h-bg)] text-xs tabular-nums" />
+                    <button type="button" id="mcs-copy-export" class="px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-surface)] hover:bg-[var(--h-subtle)] text-xs font-medium inline-flex items-center justify-center gap-1.5 shrink-0">
+                      ${icon('copy', 'w-3.5 h-3.5')} Copy Feed URL
+                    </button>
+                    <a href="${esc(exportWebcalUrl)}" class="px-3 py-2 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center justify-center gap-1.5 shrink-0">
+                      Subscribe in Apple Calendar
+                    </a>
+                  </div>
+                  <p class="text-xs text-[var(--h-faint)]">For Google Calendar: Other calendars (+) -> From URL -> paste the copied feed URL.</p>
+                ` : `
+                  <button type="button" id="mcs-download-ics" class="px-3.5 py-2 rounded-xl border border-[var(--h-border-strong)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--h-subtle)]">
+                    ${icon('download', 'w-3.5 h-3.5')} Download Family Calendar (.ics)
+                  </button>
+                `}
+              </div>
+            </div>
+          `,
+          onMount: () => {
+            document.querySelectorAll('[data-sync-prov]').forEach(btn => {
+              btn.addEventListener('click', () => {
+                activeProvider = btn.dataset.syncProv;
+                renderModalContent();
+              });
+            });
+
+            const urlInput = document.getElementById('mcs-url');
+            urlInput?.addEventListener('input', () => {
+              const detected = detectCalendarProvider(urlInput.value);
+              if (detected !== 'ics' && detected !== activeProvider) {
+                activeProvider = detected;
+                document.querySelectorAll('[data-sync-prov]').forEach(b => {
+                  const isAct = b.dataset.syncProv === activeProvider;
+                  b.className = `px-3 py-1.5 rounded-lg font-medium transition-all ${isAct ? 'bg-[var(--h-surface)] text-[var(--h-ink)] shadow-sm' : 'text-[var(--h-muted)] hover:text-[var(--h-ink)]'}`;
+                });
+              }
+            });
+
+            document.getElementById('modal-cal-sync-form')?.addEventListener('submit', async (e) => {
+              e.preventDefault();
+              const btn = document.getElementById('mcs-submit');
+              if (btn) { btn.disabled = true; btn.textContent = 'Syncing...'; }
+              const ok = await syncIcsUrlSubscription(urlInput.value.trim(), null, {
+                name: document.getElementById('mcs-name').value.trim(),
+                provider: activeProvider,
+                memberId: document.getElementById('mcs-member').value
+              });
+              if (ok) renderModalContent();
+              else if (btn) { btn.disabled = false; btn.textContent = 'Connect & Sync'; }
+            });
+
+            document.getElementById('mcs-sync-all')?.addEventListener('click', async () => {
+              await syncAllSubscriptions();
+              renderModalContent();
+            });
+
+            document.querySelectorAll('[data-mcs-sync]').forEach(btn => {
+              btn.addEventListener('click', async () => {
+                const sub = state.icsSubscriptions.find(s => s.id === btn.dataset.mcsSync);
+                if (sub) {
+                  await syncIcsUrlSubscription(sub.url, sub.id, sub);
+                  renderModalContent();
+                }
+              });
+            });
+
+            document.querySelectorAll('[data-mcs-del]').forEach(btn => {
+              btn.addEventListener('click', async () => {
+                await deleteSubscription(btn.dataset.mcsDel);
+                renderModalContent();
+              });
+            });
+
+            document.getElementById('mcs-copy-export')?.addEventListener('click', async () => {
+              try {
+                await navigator.clipboard.writeText(exportHttpUrl);
+                showToast('Feed URL copied', 'success');
+              } catch {
+                const el = document.getElementById('mcs-export-url');
+                el?.select();
+                showToast('Select and copy the URL');
+              }
+            });
+
+            document.getElementById('mcs-download-ics')?.addEventListener('click', () => {
+              downloadFile('rhthm-family-calendar.ics', buildICSExport(), 'text/calendar');
+              showToast('Downloaded .ics file', 'success');
+            });
+          }
+        });
+      };
+
+      renderModalContent();
     }
 
     // =========================================================================
@@ -2989,6 +3293,9 @@ Steps:
               </button>
               <button type="button" data-action="toggle-mobile-filters" class="sm:hidden px-2.5 py-2 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-xs font-medium inline-flex items-center gap-1">
                 ${icon('filter', 'w-3.5 h-3.5')} View
+              </button>
+              <button type="button" data-action="open-cal-sync" class="px-3 py-2 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--h-subtle)]">
+                ${icon('refresh', 'w-3.5 h-3.5')} <span>Sync${state.icsSubscriptions.length ? ` (${state.icsSubscriptions.length})` : ''}</span>
               </button>
               <button type="button" data-action="add-event" class="px-3.5 py-2 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-90">
                 ${icon('plus', 'w-3.5 h-3.5')} <span>Event</span>
@@ -3860,31 +4167,53 @@ Steps:
               </div>
 
               <div class="bg-[var(--h-surface)] border border-[var(--h-border)] rounded-2xl p-4 sm:p-5 space-y-3">
-                <h2 class="text-base font-semibold">Live .ics URL Subscriptions</h2>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h2 class="text-base font-semibold">Google & Apple Calendar Sync</h2>
+                  <div class="flex items-center gap-1.5">
+                    ${API_BASE && state.icsSubscriptions.length ? `
+                      <button type="button" data-sync-all-subs class="px-2.5 py-1 rounded-lg border border-[var(--h-border-strong)] text-xs font-medium hover:bg-[var(--h-subtle)] inline-flex items-center gap-1">
+                        ${icon('refresh', 'w-3.5 h-3.5')} Sync All
+                      </button>
+                    ` : ''}
+                    <button type="button" data-action="open-cal-sync" class="px-2.5 py-1 rounded-lg bg-[var(--h-subtle)] text-xs font-medium hover:bg-[var(--h-hover)]">
+                      Setup Guide
+                    </button>
+                  </div>
+                </div>
                 ${API_BASE ? `
-                  <p class="text-xs text-[var(--h-muted)]">Paste a Google, Apple iCloud (<code>webcal://</code>), or Outlook .ics feed URL to sync directly.</p>
+                  <p class="text-xs text-[var(--h-muted)]">Paste a Google secret iCal URL, Apple iCloud <code>webcal://</code> link, or Outlook <code>.ics</code> URL. Auto-syncs every 15 min.</p>
                   <form id="ics-sub-form" class="flex flex-col sm:flex-row gap-2">
-                    <input id="ics-sub-url" type="text" required placeholder="https://... or webcal://..." class="flex-1 min-w-0 px-3 py-2 rounded-lg border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-xs" />
-                    <button type="submit" class="px-4 py-2 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium shrink-0">Add & Sync</button>
+                    <input id="ics-sub-url" type="text" required placeholder="https://calendar.google.com/... or webcal://..." class="flex-1 min-w-0 px-3 py-2 rounded-lg border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-xs" />
+                    <button type="submit" class="px-4 py-2 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium shrink-0">Connect & Sync</button>
                   </form>
                   <div class="space-y-2">
-                    ${state.icsSubscriptions.map(sub => `
-                      <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-[var(--h-border)] bg-[var(--h-bg)] text-xs">
-                        <div class="min-w-0">
-                          <div class="font-semibold truncate">${esc(sub.name || sub.url)}</div>
-                          <div class="text-[var(--h-muted)]">Synced ${esc(sub.lastSynced || 'Never')}</div>
+                    ${state.icsSubscriptions.map(sub => {
+                      const prov = detectCalendarProvider(sub.url, sub.provider);
+                      const mem = sub.memberId ? getMember(sub.memberId) : null;
+                      return `
+                        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-[var(--h-border)] bg-[var(--h-bg)] text-xs">
+                          <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                              <span class="px-1.5 py-0.5 rounded bg-[var(--h-surface)] border border-[var(--h-border)] text-xs font-medium">${esc(providerLabel(prov))}</span>
+                              <span class="font-semibold truncate">${esc(sub.name || sub.url)}</span>
+                            </div>
+                            <div class="text-[var(--h-muted)] mt-0.5">
+                              ${mem ? `${esc(mem.name)} · ` : ''}${sub.eventCount ?? 0} events · Synced ${esc(sub.lastSynced || 'Never')}
+                            </div>
+                            ${sub.lastError ? `<div class="text-[var(--h-error)] mt-0.5 truncate">${esc(sub.lastError)}</div>` : ''}
+                          </div>
+                          <div class="flex gap-1.5 shrink-0">
+                            <button type="button" data-sync-sub="${esc(sub.id)}" class="px-2.5 py-1 rounded-lg border border-[var(--h-border-strong)] bg-[var(--h-surface)] hover:bg-[var(--h-subtle)]">Sync</button>
+                            <button type="button" data-del-sub="${esc(sub.id)}" class="p-1 text-[var(--h-error)]" aria-label="Disconnect">${icon('trash', 'w-3.5 h-3.5')}</button>
+                          </div>
                         </div>
-                        <div class="flex gap-1.5 shrink-0">
-                          <button type="button" data-sync-sub="${esc(sub.id)}" class="px-2.5 py-1 rounded-lg border border-[var(--h-border-strong)] hover:bg-[var(--h-subtle)]">Sync</button>
-                          <button type="button" data-del-sub="${esc(sub.id)}" class="p-1 text-[var(--h-error)]">${icon('trash', 'w-3.5 h-3.5')}</button>
-                        </div>
-                      </div>
-                    `).join('')}
+                      `;
+                    }).join('')}
                   </div>
                 ` : `
                   <div class="p-3.5 rounded-xl bg-[var(--h-bg)] border border-[var(--h-border)] text-xs text-[var(--h-muted)] space-y-1">
                     <div class="font-semibold text-[var(--h-ink)]">Standalone Mode</div>
-                    <p>.ics file import and export work directly here. Live URL subscriptions unlock when running the self-hosted RHTHM Node server.</p>
+                    <p>.ics file import and export work directly here. Live Google & Apple Calendar auto-sync unlocks when running the hosted RHTHM server.</p>
                   </div>
                 `}
               </div>
@@ -4086,6 +4415,7 @@ Steps:
         btn.addEventListener('click', () => {
           const act = btn.dataset.action;
           if (act === 'open-settings') openSettingsModal();
+          else if (act === 'open-cal-sync') openCalendarSyncModal();
           else if (act === 'open-photos') { ui.photoFrameOpen = true; render(); }
           else if (act === 'open-timer') startTimerModal(null, 10);
           else if (act === 'toggle-lock') {
@@ -4426,50 +4756,108 @@ Steps:
       document.getElementById('ics-sub-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const url = document.getElementById('ics-sub-url').value.trim();
-        if (url) await syncIcsUrlSubscription(url, null);
+        if (url) await syncIcsUrlSubscription(url, null, { memberId: ui.icsTargetMemberId });
       });
       document.querySelectorAll('[data-sync-sub]').forEach(btn => btn.addEventListener('click', () => {
         const sub = state.icsSubscriptions.find(s => s.id === btn.dataset.syncSub);
-        if (sub) syncIcsUrlSubscription(sub.url, sub.id);
+        if (sub) syncIcsUrlSubscription(sub.url, sub.id, sub);
       }));
-      document.querySelectorAll('[data-del-sub]').forEach(btn => btn.addEventListener('click', () => {
-        state.icsSubscriptions = state.icsSubscriptions.filter(s => s.id !== btn.dataset.delSub);
-        commitState();
-        render();
-      }));
+      document.querySelectorAll('[data-sync-all-subs]').forEach(btn => btn.addEventListener('click', () => syncAllSubscriptions()));
+      document.querySelectorAll('[data-del-sub]').forEach(btn => btn.addEventListener('click', () => deleteSubscription(btn.dataset.delSub)));
     }
 
-    async function syncIcsUrlSubscription(url, existingId) {
-      if (!API_BASE) return;
+    function detectCalendarProvider(url, explicit = '') {
+      if (explicit === 'google' || explicit === 'apple' || explicit === 'ics') return explicit;
+      const low = String(url || '').trim().toLowerCase();
+      if (low.startsWith('webcal://') || low.startsWith('webcals://') || low.includes('icloud.com')) return 'apple';
+      if (low.includes('google.com') || low.includes('googleusercontent.com')) return 'google';
+      return 'ics';
+    }
+
+    function providerLabel(p) {
+      if (p === 'google') return 'Google';
+      if (p === 'apple') return 'Apple';
+      return 'ICS';
+    }
+
+    async function syncIcsUrlSubscription(url, existingId, opts = {}) {
+      if (!API_BASE) return false;
       try {
-        const res = await fetch(`${API_BASE}/ics/fetch`, {
+        showToast('Syncing calendar...');
+        const res = await fetch(`${API_BASE}/calendars/sync`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url })
+          body: JSON.stringify({
+            id: existingId || undefined,
+            url,
+            name: opts.name || undefined,
+            provider: opts.provider || detectCalendarProvider(url),
+            memberId: opts.memberId !== undefined ? opts.memberId : ui.icsTargetMemberId,
+            timeZone: state.settings.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles'
+          })
         });
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          showToast(err.error || 'Could not sync URL', 'error');
+          showToast(data.error || 'Could not sync calendar', 'error');
+          return false;
+        }
+        if (data.state) {
+          state = normalizeState(data.state);
+          ui.serverRevision = data.revision || ui.serverRevision;
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+        }
+        render();
+        showToast(`Synced ${data.eventCount || 0} events from ${data.subscription?.name || 'calendar'}`, 'success');
+        return true;
+      } catch (_) {
+        showToast('Failed to reach calendar feed', 'error');
+        return false;
+      }
+    }
+
+    async function syncAllSubscriptions() {
+      if (!API_BASE || !state.icsSubscriptions.length) return;
+      try {
+        showToast('Syncing all calendars...');
+        const res = await fetch(`${API_BASE}/calendars/sync-all`, { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data.error || 'Sync failed', 'error');
           return;
         }
-        const { icsText } = await res.json();
-        const parsed = parseICS(icsText, ui.icsTargetMemberId);
-        const subId = existingId || uid('sub');
-        state.events = state.events.filter(ev => ev.subId !== subId);
-        parsed.forEach(ev => { const { selected, ...clean } = ev; clean.subId = subId; state.events.push(clean); });
-        const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        if (existingId) {
-          const s = state.icsSubscriptions.find(x => x.id === existingId);
-          if (s) s.lastSynced = nowStr;
-        } else {
-          state.icsSubscriptions.push({ id: subId, url, name: new URL(url.replace(/^webcal:/i, 'https:')).hostname, lastSynced: nowStr });
+        if (data.state) {
+          state = normalizeState(data.state);
+          ui.serverRevision = data.revision || ui.serverRevision;
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
         }
-        commitState();
         render();
-        showToast(`Synced ${parsed.length} events`, 'success');
+        const okCount = (data.results || []).filter(r => r.ok).length;
+        showToast(`Synced ${okCount}/${(data.results || []).length} calendars`, 'success');
       } catch (_) {
-        showToast('Failed to reach .ics feed', 'error');
+        showToast('Failed to sync calendars', 'error');
       }
+    }
+
+    async function deleteSubscription(subId) {
+      if (API_BASE) {
+        try {
+          const res = await fetch(`${API_BASE}/calendars/${encodeURIComponent(subId)}`, { method: 'DELETE' });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.state) {
+            state = normalizeState(data.state);
+            ui.serverRevision = data.revision || ui.serverRevision;
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+            render();
+            showToast('Calendar disconnected');
+            return;
+          }
+        } catch (_) {}
+      }
+      state.icsSubscriptions = state.icsSubscriptions.filter(s => s.id !== subId);
+      state.events = state.events.filter(ev => ev.subId !== subId);
+      commitState();
+      render();
+      showToast('Calendar disconnected');
     }
 
     function bindKidFocusEvents() {
