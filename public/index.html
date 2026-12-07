@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RHTHM — Family Hub</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'%3E%3Crect width='32' height='32' rx='8.5' fill='%2318181B'/%3E%3Crect x='6' y='13' width='3.2' height='9' rx='1.6' fill='%23FFFFFF' fill-opacity='0.72'/%3E%3Crect x='11.6' y='7.5' width='3.2' height='17' rx='1.6' fill='%23E86A42'/%3E%3Crect x='17.2' y='10.5' width='3.2' height='12.5' rx='1.6' fill='%23FFFFFF'/%3E%3Crect x='22.8' y='14' width='3.2' height='8' rx='1.6' fill='%23FFFFFF' fill-opacity='0.72'/%3E%3C/svg%3E" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     * { box-sizing: border-box; }
@@ -215,6 +216,16 @@ Steps:
         award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>'
       };
       return `<svg class="${cls} shrink-0 inline-block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ''}</svg>`;
+    }
+
+    function brandLogo(sizeCls = 'w-8 h-8') {
+      return `<svg class="${sizeCls} shrink-0 block" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect width="32" height="32" rx="8.5" fill="#18181B"/>
+        <rect x="6" y="13" width="3.2" height="9" rx="1.6" fill="#FFFFFF" fill-opacity="0.72"/>
+        <rect x="11.6" y="7.5" width="3.2" height="17" rx="1.6" fill="#E86A42"/>
+        <rect x="17.2" y="10.5" width="3.2" height="12.5" rx="1.6" fill="#FFFFFF"/>
+        <rect x="22.8" y="14" width="3.2" height="8" rx="1.6" fill="#FFFFFF" fill-opacity="0.72"/>
+      </svg>`;
     }
 
     function avatarHtml(member, sizeCls = 'w-6 h-6 text-xs') {
@@ -2777,9 +2788,7 @@ Steps:
           <div class="space-y-6">
             <div class="px-2 pt-0.5 space-y-2">
               <div class="flex items-center gap-2.5">
-                <div class="w-8 h-8 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] flex items-center justify-center font-semibold text-sm tracking-tight shrink-0">
-                  R
-                </div>
+                ${brandLogo('w-8 h-8')}
                 <div class="min-w-0">
                   <div class="font-semibold text-sm tracking-[0.06em] text-[var(--h-ink)] leading-tight">RHTHM</div>
                   <div class="text-xs text-[var(--h-muted)] truncate">${esc(state.settings.familyName)}</div>
@@ -2836,9 +2845,7 @@ Steps:
         <!-- Mobile Top Bar -->
         <header class="md:hidden sticky top-0 z-30 bg-[var(--h-surface)]/95 backdrop-blur-md border-b border-[var(--h-border)] px-3.5 py-2.5 flex items-center justify-between gap-2">
           <div class="flex items-center gap-2.5 min-w-0">
-            <div class="w-7 h-7 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] flex items-center justify-center font-semibold text-xs shrink-0">
-              R
-            </div>
+            ${brandLogo('w-7 h-7')}
             <div class="min-w-0">
               <div class="font-semibold text-sm tracking-[0.05em] leading-tight">RHTHM</div>
               <div class="text-xs text-[var(--h-muted)] truncate">${esc(state.settings.familyName)}</div>
