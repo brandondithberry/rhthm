@@ -1,0 +1,16 @@
+{
+  "name": "RHTHM — Family Hub",
+  "short_name": "RHTHM",
+  "description": "Shared family calendar, dinner planner, chore chart, rewards & lists",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F6F4",
+  "theme_color": "#18181B",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%2318181B'/%3E%3Ctext x='64' y='84' font-family='sans-serif' font-size='72' font-weight='bold' text-anchor='middle' fill='white'%3ER%3C/text%3E%3C/svg%3E",
+      "sizes": "128x128",
+      "type": "image/svg+xml"
+    }
+  ]
+}

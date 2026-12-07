@@ -1,0 +1,11 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+:root {
+  --background: #F6F6F4;
+  --foreground: #141413;
+  color-scheme: light;
+}
+
+body.hearth-light {
+  font-family: "Inter", "SF Pro Display", "SF Pro Text", "Segoe UI Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
