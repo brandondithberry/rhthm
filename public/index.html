@@ -3047,7 +3047,7 @@ Steps:
 
       return `
         <div class="rounded-2xl border border-[var(--h-border)] bg-[var(--h-surface)] overflow-hidden">
-          <div class="flex lg:grid lg:grid-cols-7 overflow-x-auto lg:overflow-visible snap-x divide-x divide-[var(--h-border)]">
+          <div class="grid grid-cols-1 lg:grid-cols-7 divide-y lg:divide-y-0 lg:divide-x divide-[var(--h-border)]">
             ${days.map(iso => {
               const dt = parseLocalDate(iso);
               const isToday = iso === today;
@@ -3059,7 +3059,7 @@ Steps:
               const dinnerTitle = dinnerRec ? dinnerRec.title : (dinnerPlan?.customTitle || '');
 
               return `
-                <div class="min-w-[235px] lg:min-w-0 snap-start flex flex-col min-h-[420px]">
+                <div class="flex flex-col lg:min-h-[420px]">
                   <!-- Day Header -->
                   <div class="px-3 py-2.5 flex items-center justify-between border-b border-[var(--h-border)] ${isToday ? 'bg-[#FAFAF8]' : ''}">
                     <div class="flex items-center gap-2">
@@ -3072,7 +3072,7 @@ Steps:
                   </div>
 
                   <!-- Unified Dinner Lane (wraps cleanly, zero awkward truncation) -->
-                  <button type="button" data-plan-dinner="${iso}" class="w-full text-left px-3 py-2 border-b border-[var(--h-border)] bg-[#FAF9F6] hover:bg-[var(--h-subtle)] text-xs flex items-start gap-1.5 min-h-[48px] transition-colors">
+                  <button type="button" data-plan-dinner="${iso}" class="w-full text-left px-3 py-2 border-b border-[var(--h-border)] bg-[#FAF9F6] hover:bg-[var(--h-subtle)] text-xs flex items-start gap-1.5 min-h-0 lg:min-h-[48px] transition-colors">
                     ${icon('utensils', 'w-3.5 h-3.5 text-[var(--h-accent)] mt-0.5 shrink-0')}
                     <span class="leading-snug ${dinnerTitle ? 'font-medium text-[var(--h-ink)]' : 'text-[var(--h-faint)]'}">
                       ${dinnerTitle ? esc(dinnerTitle) : 'Plan dinner'}
@@ -3080,8 +3080,8 @@ Steps:
                   </button>
 
                   <!-- Events List -->
-                  <div class="p-2 space-y-1.5 flex-1">
-                    ${evs.length === 0 ? `<div class="text-xs text-[var(--h-faint)] py-8 text-center">Clear</div>` : evs.map(ev => {
+                  <div class="p-2.5 lg:p-2 space-y-1.5 flex-1">
+                    ${evs.length === 0 ? `<div class="text-xs text-[var(--h-faint)] py-3 lg:py-8 text-center">Clear</div>` : evs.map(ev => {
                       const primaryMem = getMember(ev.memberIds?.[0]) || state.members[0];
                       const colorIdx = primaryMem?.colorIdx || 1;
                       return `
