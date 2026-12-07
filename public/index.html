@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RHTHM — Family Hub</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'%3E%3Crect width='32' height='32' rx='8.5' fill='%2318181B'/%3E%3Crect x='6' y='13' width='3.2' height='9' rx='1.6' fill='%23FFFFFF' fill-opacity='0.72'/%3E%3Crect x='11.6' y='7.5' width='3.2' height='17' rx='1.6' fill='%23E86A42'/%3E%3Crect x='17.2' y='10.5' width='3.2' height='12.5' rx='1.6' fill='%23FFFFFF'/%3E%3Crect x='22.8' y='14' width='3.2' height='8' rx='1.6' fill='%23FFFFFF' fill-opacity='0.72'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'%3E%3Crect x='0.75' y='0.75' width='30.5' height='30.5' rx='8' fill='%23FFFFFF' stroke='%23E2E1DB' stroke-width='1.5'/%3E%3Cpath d='M 24.37 14.52 A 8.5 8.5 0 1 1 14.52 7.63' stroke='%2318181B' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle cx='21' cy='9.2' r='2.75' fill='%23D95D39'/%3E%3C/svg%3E" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     * { box-sizing: border-box; }
@@ -222,11 +222,9 @@ Steps:
 
     function brandLogo(sizeCls = 'w-8 h-8') {
       return `<svg class="${sizeCls} shrink-0 block" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <rect width="32" height="32" rx="8.5" fill="#18181B"/>
-        <rect x="6" y="13" width="3.2" height="9" rx="1.6" fill="#FFFFFF" fill-opacity="0.72"/>
-        <rect x="11.6" y="7.5" width="3.2" height="17" rx="1.6" fill="#E86A42"/>
-        <rect x="17.2" y="10.5" width="3.2" height="12.5" rx="1.6" fill="#FFFFFF"/>
-        <rect x="22.8" y="14" width="3.2" height="8" rx="1.6" fill="#FFFFFF" fill-opacity="0.72"/>
+        <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="8" fill="#FFFFFF" stroke="#E2E1DB" stroke-width="1.5"/>
+        <path d="M 24.37 14.52 A 8.5 8.5 0 1 1 14.52 7.63" stroke="#18181B" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="21" cy="9.2" r="2.75" fill="#D95D39"/>
       </svg>`;
     }
 
