@@ -223,7 +223,11 @@ Steps:
         cloudLightning: '<path d="M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973"/><path d="m13 12-3 5h4l-3 5"/>',
         locate: '<line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/>',
         droplet: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
-        wind: '<path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/>'
+        wind: '<path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/>',
+        google: '<path d="M21 12.2c0-.6-.1-1.2-.2-1.8H12v3.6h5.1c-.2 1.2-.9 2.2-1.9 2.9v2.4h3.1c1.8-1.7 2.7-4.1 2.7-7.1Z"/><path d="M12 21c2.5 0 4.6-.8 6.2-2.2l-3.1-2.4c-.8.6-1.9.9-3.1.9-2.4 0-4.4-1.6-5.1-3.8H3.7v2.5C5.3 19.1 8.4 21 12 21Z"/><path d="M6.9 13.5c-.2-.6-.3-1-.3-1.5s.1-.9.3-1.5V8H3.7C3.2 9.2 3 10.6 3 12s.2 2.8.7 4l3.2-2.5Z"/><path d="M12 6.7c1.4 0 2.6.5 3.6 1.4l2.7-2.7C16.6 3.8 14.5 3 12 3 8.4 3 5.3 4.9 3.7 8l3.2 2.5c.7-2.2 2.7-3.8 5.1-3.8Z"/>',
+        shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>',
+        externalLink: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+        user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'
       };
       return `<svg class="${cls} shrink-0 inline-block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ''}</svg>`;
     }
@@ -780,7 +784,11 @@ Steps:
           firstDay: 'mon',
           timeFormat: '12h',
           soundOn: true,
-          idleMins: 0
+          idleMins: 0,
+          googleAuth: {
+            requireSignIn: false,
+            allowedEmails: []
+          }
         },
         members,
         events,
@@ -798,7 +806,9 @@ Steps:
         lists,
         fridgeNotes,
         photos,
-        icsSubscriptions: []
+        icsSubscriptions: [],
+        googleCalendarLinks: [],
+        googleTaskLinks: []
       };
     }
 
@@ -833,6 +843,16 @@ Steps:
       importText: '',
       icsParsed: [],
       icsTargetMemberId: state.members[0]?.id || '',
+      auth: {
+        loaded: false,
+        configured: false,
+        redirectUri: '',
+        requireSignIn: false,
+        allowedEmails: [],
+        authRequired: false,
+        user: null,
+        accounts: []
+      },
       timer: {
         open: false,
         choreId: null,
@@ -886,6 +906,11 @@ Steps:
           weather: {
             ...base.settings.weather,
             ...((s.settings && s.settings.weather) || {})
+          },
+          googleAuth: {
+            ...base.settings.googleAuth,
+            ...((s.settings && s.settings.googleAuth) || {}),
+            allowedEmails: Array.isArray(s.settings?.googleAuth?.allowedEmails) ? s.settings.googleAuth.allowedEmails : []
           }
         },
         members: Array.isArray(s.members) && s.members.length ? s.members : base.members,
@@ -899,7 +924,9 @@ Steps:
         lists: Array.isArray(s.lists) && s.lists.length ? s.lists : base.lists,
         fridgeNotes: Array.isArray(s.fridgeNotes) ? s.fridgeNotes : [],
         photos: Array.isArray(s.photos) && s.photos.length ? s.photos : base.photos,
-        icsSubscriptions: Array.isArray(s.icsSubscriptions) ? s.icsSubscriptions : []
+        icsSubscriptions: Array.isArray(s.icsSubscriptions) ? s.icsSubscriptions : [],
+        googleCalendarLinks: Array.isArray(s.googleCalendarLinks) ? s.googleCalendarLinks : [],
+        googleTaskLinks: Array.isArray(s.googleTaskLinks) ? s.googleTaskLinks : []
       };
       return merged;
     }
@@ -950,6 +977,11 @@ Steps:
           headers: { 'Content-Type': 'application/json', 'X-RHTHM-Client': CLIENT_ID },
           body: JSON.stringify({ state })
         });
+        if (res.status === 401) {
+          await fetchAuthStatus();
+          render();
+          return;
+        }
         if (res.ok) {
           const data = await res.json();
           ui.serverRevision = data.revision || ui.serverRevision;
@@ -963,10 +995,55 @@ Steps:
       updateSyncBadge();
     }
 
+    async function fetchAuthStatus() {
+      if (!API_BASE) return null;
+      try {
+        const res = await fetch(`${API_BASE}/auth/me`);
+        if (res.ok) {
+          const data = await res.json();
+          ui.auth = {
+            loaded: true,
+            configured: Boolean(data.configured),
+            redirectUri: data.redirectUri || '',
+            requireSignIn: Boolean(data.requireSignIn),
+            allowedEmails: Array.isArray(data.allowedEmails) ? data.allowedEmails : [],
+            authRequired: Boolean(data.authRequired),
+            user: data.user || null,
+            accounts: Array.isArray(data.accounts) ? data.accounts : []
+          };
+          return ui.auth;
+        }
+      } catch (_) {}
+      return null;
+    }
+
     async function initServerSync() {
       if (!API_BASE) return;
+
+      const params = new URLSearchParams(window.location.search);
+      const justConnected = params.get('google_connected');
+      const authError = params.get('auth_error');
+      if (justConnected || authError) {
+        try {
+          window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+        } catch (_) {}
+      }
+
+      const authInfo = await fetchAuthStatus();
+      if (authInfo?.authRequired) {
+        render();
+        if (authError === 'not_allowed') showToast('That Google account is not on the approved family list', 'error');
+        else if (authError) showToast(`Google sign-in error: ${authError}`, 'error');
+        return;
+      }
+
       try {
         const res = await fetch(`${API_BASE}/state`);
+        if (res.status === 401) {
+          await fetchAuthStatus();
+          render();
+          return;
+        }
         if (res.ok) {
           const data = await res.json();
           if (data && data.state) {
@@ -981,6 +1058,14 @@ Steps:
         }
       } catch (_) {
         ui.syncStatus = 'offline';
+      }
+
+      if (justConnected) {
+        showToast('Google account connected', 'success');
+      } else if (authError === 'not_allowed') {
+        showToast('That Google account is not on the family allowlist', 'error');
+      } else if (authError) {
+        showToast(`Google auth error: ${authError}`, 'error');
       }
 
       try {
@@ -1733,6 +1818,7 @@ Steps:
       const ev = existingId ? state.events.find(e => e.id === existingId) : null;
       const date = ev?.date || prefillDate || ui.focusDate;
       const selectedMembers = new Set(ev?.memberIds || [state.members[0]?.id].filter(Boolean));
+      const canGooglePush = Boolean(API_BASE && (state.googleCalendarLinks.length > 0 || ev?.googleLinkId));
 
       openModal({
         title: ev ? 'Edit Event' : 'Add Family Event',
@@ -1788,6 +1874,17 @@ Steps:
                 `).join('')}
               </div>
             </div>
+            ${canGooglePush ? `
+              <div>
+                <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Google Calendar (2-Way Sync)</label>
+                <select id="ev-gcal" class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm">
+                  ${!ev?.googleLinkId ? '<option value="">RHTHM family board only</option>' : ''}
+                  ${state.googleCalendarLinks.map(l => `
+                    <option value="${esc(l.id)}" ${ev?.googleLinkId === l.id ? 'selected' : ''}>Google · ${esc(l.calendarName)}</option>
+                  `).join('')}
+                </select>
+              </div>
+            ` : ''}
             <div>
               <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Location</label>
               <input id="ev-loc" value="${esc(ev?.location || '')}" placeholder="e.g. Oakridge Gym"
@@ -1802,25 +1899,49 @@ Steps:
               ${ev ? `<button type="button" id="ev-delete" class="px-3 py-2 rounded-xl text-xs font-medium h-error-soft border">Delete Event</button>` : '<span></span>'}
               <div class="flex gap-2">
                 <button type="button" data-close-modal class="px-4 py-2 rounded-xl border border-[var(--h-border-strong)] text-sm font-medium hover:bg-[var(--h-subtle)]">Cancel</button>
-                <button type="submit" class="px-4 py-2 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-sm font-medium">${ev ? 'Save' : 'Add Event'}</button>
+                <button type="submit" id="ev-save-btn" class="px-4 py-2 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-sm font-medium">${ev ? 'Save' : 'Add Event'}</button>
               </div>
             </div>
           </form>
         `,
         onMount: () => {
           document.getElementById('ev-title').focus();
-          document.getElementById('ev-delete')?.addEventListener('click', () => {
+          document.getElementById('ev-delete')?.addEventListener('click', async () => {
+            if (API_BASE && (ev.googleLinkId || ev.googleEventId)) {
+              const delBtn = document.getElementById('ev-delete');
+              if (delBtn) { delBtn.disabled = true; delBtn.textContent = 'Removing...'; }
+              try {
+                const res = await fetch(`${API_BASE}/google/events/${encodeURIComponent(ev.id)}`, { method: 'DELETE' });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || 'Could not remove Google event');
+                if (data.state) {
+                  state = normalizeState(data.state);
+                  ui.serverRevision = data.revision || ui.serverRevision;
+                  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+                }
+                closeModal();
+                render();
+                showToast('Removed from RHTHM & Google Calendar');
+                return;
+              } catch (err) {
+                showToast(err.message || 'Delete failed', 'error');
+                if (delBtn) { delBtn.disabled = false; delBtn.textContent = 'Delete Event'; }
+                return;
+              }
+            }
             state.events = state.events.filter(x => x.id !== ev.id);
             commitState();
             closeModal();
             render();
             showToast('Event removed');
           });
-          document.getElementById('event-form').addEventListener('submit', (e) => {
+          document.getElementById('event-form').addEventListener('submit', async (e) => {
             e.preventDefault();
             const checkedMembers = Array.from(document.querySelectorAll('input[name="ev-member"]:checked')).map(i => i.value);
             const allDay = document.getElementById('ev-allday').checked || !document.getElementById('ev-start').value;
+            const gLinkId = document.getElementById('ev-gcal')?.value || ev?.googleLinkId || '';
             const payload = {
+              ...(ev || {}),
               id: ev ? ev.id : uid('ev'),
               title: document.getElementById('ev-title').value.trim(),
               date: document.getElementById('ev-date').value,
@@ -1832,6 +1953,32 @@ Steps:
               location: document.getElementById('ev-loc').value.trim(),
               notes: document.getElementById('ev-notes').value.trim()
             };
+            if (API_BASE && gLinkId) {
+              const saveBtn = document.getElementById('ev-save-btn');
+              if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Syncing...'; }
+              try {
+                const res = await fetch(`${API_BASE}/google/events`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ event: payload, linkId: gLinkId })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || 'Could not sync event with Google');
+                if (data.state) {
+                  state = normalizeState(data.state);
+                  ui.serverRevision = data.revision || ui.serverRevision;
+                  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+                }
+                closeModal();
+                render();
+                showToast('Synced with Google Calendar', 'success');
+                return;
+              } catch (err) {
+                showToast(err.message || 'Google Calendar sync failed', 'error');
+                if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = ev ? 'Save' : 'Add Event'; }
+                return;
+              }
+            }
             if (ev) state.events = state.events.map(x => x.id === ev.id ? payload : x);
             else state.events.push(payload);
             commitState();
@@ -2464,6 +2611,11 @@ Steps:
                   ${icon('upload', 'w-3.5 h-3.5')} Choose Photo
                   <input id="photo-file-in" type="file" accept="image/*" class="hidden" />
                 </label>
+                ${API_BASE ? `
+                  <button type="button" id="open-google-photos-mgr" class="px-3.5 py-1.5 rounded-lg border border-[var(--h-border-strong)] bg-[var(--h-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--h-subtle)]">
+                    ${icon('google', 'w-3.5 h-3.5')} Google Photos
+                  </button>
+                ` : ''}
               </div>
             </div>
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-72 overflow-y-auto">
@@ -2482,6 +2634,10 @@ Steps:
           </div>
         `,
         onMount: () => {
+          document.getElementById('open-google-photos-mgr')?.addEventListener('click', () => {
+            closeModal();
+            openGoogleHubModal('photos');
+          });
           document.querySelectorAll('[data-del-photo]').forEach(btn => {
             btn.addEventListener('click', () => {
               state.photos.splice(Number(btn.dataset.delPhoto), 1);
@@ -3065,6 +3221,649 @@ Steps:
       });
     }
 
+    function openGoogleHubModal(initialTab = 'account') {
+      let activeTab = initialTab;
+      let selectedAccountId = ui.auth?.user?.id || ui.auth?.accounts?.[0]?.id || '';
+      let gCalendars = [];
+      let gTaskLists = [];
+      let busyMsg = '';
+      let pickerSession = null;
+      let pickerPolling = false;
+      let pickerError = '';
+
+      const ensureSelectedAcc = () => {
+        const accounts = ui.auth?.accounts || [];
+        if (!selectedAccountId || !accounts.some(a => a.id === selectedAccountId)) {
+          selectedAccountId = ui.auth?.user?.id || accounts[0]?.id || '';
+        }
+        return selectedAccountId;
+      };
+
+      const startPickerPolling = () => {
+        if (!pickerSession || pickerPolling) return;
+        pickerPolling = true;
+        const pollTick = async () => {
+          if (!pickerPolling || !pickerSession || !document.getElementById('gp-poll-box')) {
+            pickerPolling = false;
+            return;
+          }
+          try {
+            const res = await fetch(`${API_BASE}/google/photos/import`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ accountId: ensureSelectedAcc(), sessionId: pickerSession.sessionId })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.ready) {
+              pickerPolling = false;
+              pickerSession = null;
+              if (data.state) {
+                state = normalizeState(data.state);
+                ui.serverRevision = data.revision || ui.serverRevision;
+                try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+              }
+              render();
+              showToast(`Imported ${data.importedCount || 0} Google Photos`, 'success');
+              renderHubModal();
+              return;
+            }
+          } catch (_) {}
+          if (pickerPolling && pickerSession && document.getElementById('gp-poll-box')) {
+            setTimeout(pollTick, 3000);
+          }
+        };
+        setTimeout(pollTick, 2500);
+      };
+
+      const renderHubModal = () => {
+        const accounts = ui.auth?.accounts || [];
+        const accId = ensureSelectedAcc();
+        const isConfigured = Boolean(ui.auth?.configured);
+        const redirectUri = ui.auth?.redirectUri || (typeof window.location === 'object' ? `${window.location.origin}/api/auth/google/callback` : '/api/auth/google/callback');
+        const allowListText = (ui.auth?.allowedEmails || state.settings?.googleAuth?.allowedEmails || []).join(', ');
+        const requireSignInChecked = Boolean(ui.auth?.requireSignIn || state.settings?.googleAuth?.requireSignIn);
+
+        const accountPickerHtml = accounts.length > 0 ? `
+          <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[var(--h-bg)] border border-[var(--h-border)]">
+            <span class="text-xs font-medium text-[var(--h-muted)]">Google Account</span>
+            <select id="gh-acc-sel" class="px-2.5 py-1.5 rounded-lg border border-[var(--h-border-strong)] bg-[var(--h-surface)] text-xs font-medium">
+              ${accounts.map(a => `<option value="${esc(a.id)}" ${a.id === accId ? 'selected' : ''}>${esc(a.name)} (${esc(a.email)})</option>`).join('')}
+            </select>
+          </div>
+        ` : '';
+
+        let tabBody = '';
+        if (activeTab === 'account') {
+          tabBody = `
+            <div class="space-y-4">
+              ${!API_BASE ? `
+                <div class="p-3.5 rounded-xl h-warning-soft border text-xs space-y-1">
+                  <div class="font-semibold">Standalone Preview Mode</div>
+                  <p>Google Sign-In and two-way Google Calendar, Tasks, and Photos APIs run through your hosted RHTHM server.</p>
+                </div>
+              ` : !isConfigured ? `
+                <div class="p-4 rounded-2xl border border-[var(--h-border)] bg-[var(--h-subtle)]/70 space-y-3 text-xs">
+                  <div class="flex items-start gap-2.5">
+                    ${icon('google', 'w-4 h-4 text-[var(--h-ink)] mt-0.5')}
+                    <div class="space-y-1">
+                      <div class="text-sm font-semibold text-[var(--h-ink)]">Google Cloud OAuth Setup</div>
+                      <p class="text-[var(--h-muted)] leading-relaxed">Enable <strong>Google Calendar API</strong>, <strong>Google Tasks API</strong>, and <strong>Photos Picker API</strong> in Google Cloud Console, create a Web OAuth 2.0 Client, and set <code class="px-1 py-0.5 rounded bg-[var(--h-surface)] border border-[var(--h-border)]">GOOGLE_CLIENT_ID</code> and <code class="px-1 py-0.5 rounded bg-[var(--h-surface)] border border-[var(--h-border)]">GOOGLE_CLIENT_SECRET</code> in your server environment.</p>
+                    </div>
+                  </div>
+                  <div class="space-y-1">
+                    <div class="font-medium text-[var(--h-muted)]">Authorized Redirect URI</div>
+                    <div class="flex gap-2">
+                      <input id="gh-redirect-uri" readonly value="${esc(redirectUri)}" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-surface)] text-xs tabular-nums" />
+                      <button type="button" id="gh-copy-redirect" class="px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-surface)] hover:bg-[var(--h-hover)] font-medium inline-flex items-center gap-1.5 shrink-0">
+                        ${icon('copy', 'w-3.5 h-3.5')} Copy
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ` : `
+                <div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl border border-[var(--h-border)] bg-[var(--h-subtle)]/70">
+                  <div>
+                    <div class="text-sm font-semibold text-[var(--h-ink)]">${accounts.length ? 'Connected Google Accounts' : 'Sign in with Google'}</div>
+                    <div class="text-xs text-[var(--h-muted)] mt-0.5">Enables two-way Calendar, Tasks, Photos Picker & optional family login gate.</div>
+                  </div>
+                  <a href="${esc(API_BASE)}/auth/google/start" class="px-3.5 py-2 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center gap-2 hover:opacity-90 shrink-0">
+                    ${icon('google', 'w-3.5 h-3.5')}
+                    <span>${accounts.length ? 'Add Another Account' : 'Sign in with Google'}</span>
+                  </a>
+                </div>
+              `}
+
+              ${accounts.length ? `
+                <div class="divide-y divide-[var(--h-border)] border border-[var(--h-border)] rounded-xl overflow-hidden">
+                  ${accounts.map(a => {
+                    const isActiveUser = ui.auth?.user?.id === a.id;
+                    return `
+                      <div class="px-3.5 py-2.5 bg-[var(--h-surface)] flex items-center justify-between gap-3 text-xs">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                          <span class="w-8 h-8 rounded-full bg-[var(--h-subtle)] border border-[var(--h-border)] flex items-center justify-center font-semibold text-[var(--h-ink)] shrink-0">${esc((a.name || a.email || '?').charAt(0).toUpperCase())}</span>
+                          <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                              <span class="font-semibold text-sm truncate">${esc(a.name || a.email)}</span>
+                              ${isActiveUser ? '<span class="px-1.5 py-0.5 rounded h-success-soft border text-[11px] font-medium">Signed in</span>' : ''}
+                            </div>
+                            <div class="text-[var(--h-muted)] truncate">${esc(a.email)}</div>
+                          </div>
+                        </div>
+                        <button type="button" data-gh-del-acc="${esc(a.id)}" class="px-2.5 py-1 rounded-lg h-error-soft border font-medium shrink-0">Disconnect</button>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : ''}
+
+              ${API_BASE && isConfigured ? `
+                <form id="gh-access-form" class="border-t border-[var(--h-border)] pt-4 space-y-3">
+                  <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2 text-sm font-semibold">
+                      ${icon('shield', 'w-4 h-4 text-[var(--h-muted)]')}
+                      <span>Family Access & Sign-In Gate</span>
+                    </div>
+                    ${ui.auth?.user ? '<button type="button" id="gh-logout-btn" class="text-xs font-medium text-[var(--h-muted)] hover:text-[var(--h-ink)]">Sign Out</button>' : ''}
+                  </div>
+                  <label class="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                    <input id="gh-req-signin" type="checkbox" ${requireSignInChecked ? 'checked' : ''} class="accent-[#18181B] rounded" />
+                    <span>Require Google Sign-In to open RHTHM (unchecked keeps wall displays open)</span>
+                  </label>
+                  <div>
+                    <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Approved Family Emails (comma separated)</label>
+                    <input id="gh-allow-emails" type="text" value="${esc(allowListText)}" placeholder="parent@gmail.com, partner@gmail.com"
+                      class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-xs" />
+                  </div>
+                  <div class="flex justify-end">
+                    <button type="submit" class="px-3.5 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-surface)] hover:bg-[var(--h-subtle)] text-xs font-medium">Save Access Policy</button>
+                  </div>
+                </form>
+              ` : ''}
+            </div>
+          `;
+        } else if (activeTab === 'calendar') {
+          tabBody = `
+            <div class="space-y-4">
+              ${!API_BASE || !isConfigured || !accounts.length ? `
+                <div class="p-4 rounded-xl border border-[var(--h-border)] bg-[var(--h-bg)] text-xs text-[var(--h-muted)] space-y-2">
+                  <div class="font-semibold text-sm text-[var(--h-ink)]">Two-Way Google Calendar API Sync</div>
+                  <p>${!API_BASE ? 'Available on your hosted RHTHM server.' : !isConfigured ? 'Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET first in Account & Access.' : 'Connect a Google account in Account & Access to link calendars for two-way reading & event creation.'}</p>
+                </div>
+              ` : `
+                ${accountPickerHtml}
+                <div class="flex items-center justify-between gap-2">
+                  <div class="text-xs text-[var(--h-muted)]">Select Google calendars to sync two-way with RHTHM:</div>
+                  <button type="button" id="gh-load-cals" class="px-3 py-1.5 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center gap-1.5">
+                    ${icon('refresh', 'w-3.5 h-3.5')} ${busyMsg === 'cals' ? 'Loading...' : 'Load Google Calendars'}
+                  </button>
+                </div>
+
+                ${gCalendars.length ? `
+                  <div class="divide-y divide-[var(--h-border)] border border-[var(--h-border)] rounded-xl overflow-hidden max-h-56 overflow-y-auto">
+                    ${gCalendars.map((c, idx) => {
+                      const linked = state.googleCalendarLinks.find(l => l.accountId === accId && l.calendarId === c.id);
+                      return `
+                        <div class="p-3 bg-[var(--h-surface)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div class="min-w-0">
+                            <div class="font-semibold text-sm text-[var(--h-ink)] truncate">${esc(c.summary)}</div>
+                            <div class="text-[var(--h-muted)]">${c.primary ? 'Primary · ' : ''}${esc(c.accessRole)}</div>
+                          </div>
+                          ${linked ? `
+                            <span class="px-2 py-1 rounded-full h-success-soft border font-medium">Linked</span>
+                          ` : `
+                            <div class="flex items-center gap-1.5">
+                              <select id="gh-cal-mem-${idx}" class="px-2 py-1 rounded-lg border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-xs">
+                                ${state.members.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}
+                              </select>
+                              <button type="button" data-gh-link-cal="${idx}" class="px-2.5 py-1 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] font-medium">Link 2-Way</button>
+                            </div>
+                          `}
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : ''}
+
+                ${state.googleCalendarLinks.length ? `
+                  <div class="border-t border-[var(--h-border)] pt-3 space-y-2">
+                    <div class="text-xs font-semibold text-[var(--h-muted)]">Linked Google Calendars (${state.googleCalendarLinks.length})</div>
+                    <div class="divide-y divide-[var(--h-border)] border border-[var(--h-border)] rounded-xl overflow-hidden">
+                      ${state.googleCalendarLinks.map(l => {
+                        const m = getMember(l.memberId);
+                        return `
+                          <div class="px-3 py-2.5 bg-[var(--h-surface)] flex items-center justify-between gap-2 text-xs">
+                            <div class="min-w-0">
+                              <div class="font-semibold text-sm truncate">${esc(l.calendarName)}</div>
+                              <div class="text-[var(--h-muted)]">${m ? esc(m.name) + ' · ' : ''}${l.eventCount ?? 0} events · Synced ${esc(l.lastSynced || 'Now')}</div>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                              <button type="button" data-gh-sync-cal="${esc(l.id)}" class="px-2.5 py-1 rounded-lg border border-[var(--h-border-strong)] hover:bg-[var(--h-subtle)] font-medium">Sync</button>
+                              <button type="button" data-gh-unlink-cal="${esc(l.id)}" class="px-2.5 py-1 rounded-lg h-error-soft border font-medium">Unlink</button>
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+              `}
+            </div>
+          `;
+        } else if (activeTab === 'tasks') {
+          tabBody = `
+            <div class="space-y-4">
+              ${!API_BASE || !isConfigured || !accounts.length ? `
+                <div class="p-4 rounded-xl border border-[var(--h-border)] bg-[var(--h-bg)] text-xs text-[var(--h-muted)] space-y-2">
+                  <div class="font-semibold text-sm text-[var(--h-ink)]">Two-Way Google Tasks Sync</div>
+                  <p>${!API_BASE ? 'Available on your hosted RHTHM server.' : !isConfigured ? 'Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET first in Account & Access.' : 'Connect a Google account in Account & Access to sync Google Task lists with RHTHM Shared Lists.'}</p>
+                </div>
+              ` : `
+                ${accountPickerHtml}
+                <div class="flex items-center justify-between gap-2">
+                  <div class="text-xs text-[var(--h-muted)]">Link Google Tasks lists to RHTHM Shared Lists:</div>
+                  <button type="button" id="gh-load-tasks" class="px-3 py-1.5 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center gap-1.5">
+                    ${icon('refresh', 'w-3.5 h-3.5')} ${busyMsg === 'tasks' ? 'Loading...' : 'Load Task Lists'}
+                  </button>
+                </div>
+
+                ${gTaskLists.length ? `
+                  <div class="divide-y divide-[var(--h-border)] border border-[var(--h-border)] rounded-xl overflow-hidden max-h-56 overflow-y-auto">
+                    ${gTaskLists.map((tl, idx) => {
+                      const linked = state.googleTaskLinks.find(l => l.accountId === accId && l.taskListId === tl.id);
+                      return `
+                        <div class="p-3 bg-[var(--h-surface)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div class="font-semibold text-sm text-[var(--h-ink)]">${esc(tl.title)}</div>
+                          ${linked ? `
+                            <span class="px-2 py-1 rounded-full h-success-soft border font-medium">Linked</span>
+                          ` : `
+                            <div class="flex items-center gap-1.5">
+                              <select id="gh-task-dst-${idx}" class="px-2 py-1 rounded-lg border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-xs">
+                                <option value="">New "${esc(tl.title)}" list</option>
+                                ${state.lists.map(l => `<option value="${esc(l.id)}">Sync into: ${esc(l.name)}</option>`).join('')}
+                              </select>
+                              <button type="button" data-gh-link-task="${idx}" class="px-2.5 py-1 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] font-medium">Link 2-Way</button>
+                            </div>
+                          `}
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : ''}
+
+                ${state.googleTaskLinks.length ? `
+                  <div class="border-t border-[var(--h-border)] pt-3 space-y-2">
+                    <div class="text-xs font-semibold text-[var(--h-muted)]">Linked Task Lists (${state.googleTaskLinks.length})</div>
+                    <div class="divide-y divide-[var(--h-border)] border border-[var(--h-border)] rounded-xl overflow-hidden">
+                      ${state.googleTaskLinks.map(l => {
+                        const lst = state.lists.find(x => x.id === l.localListId);
+                        return `
+                          <div class="px-3 py-2.5 bg-[var(--h-surface)] flex items-center justify-between gap-2 text-xs">
+                            <div class="min-w-0">
+                              <div class="font-semibold text-sm truncate">${esc(l.taskListTitle)}${lst ? ` -> ${esc(lst.name)}` : ''}</div>
+                              <div class="text-[var(--h-muted)]">${l.itemCount ?? 0} items · Synced ${esc(l.lastSynced || 'Now')}</div>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                              <button type="button" data-gh-sync-task="${esc(l.id)}" class="px-2.5 py-1 rounded-lg border border-[var(--h-border-strong)] hover:bg-[var(--h-subtle)] font-medium">Sync</button>
+                              <button type="button" data-gh-unlink-task="${esc(l.id)}" class="px-2.5 py-1 rounded-lg h-error-soft border font-medium">Unlink</button>
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+              `}
+            </div>
+          `;
+        } else {
+          tabBody = `
+            <div class="space-y-4">
+              ${!API_BASE || !isConfigured || !accounts.length ? `
+                <div class="p-4 rounded-xl border border-[var(--h-border)] bg-[var(--h-bg)] text-xs text-[var(--h-muted)] space-y-2">
+                  <div class="font-semibold text-sm text-[var(--h-ink)]">Google Photos Picker</div>
+                  <p>${!API_BASE ? 'Available on your hosted RHTHM server.' : !isConfigured ? 'Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET first in Account & Access.' : 'Connect a Google account in Account & Access to pick photos straight into the RHTHM Photo Frame.'}</p>
+                </div>
+              ` : `
+                ${accountPickerHtml}
+                <div class="p-4 rounded-2xl border border-[var(--h-border)] bg-[var(--h-subtle)]/70 space-y-3">
+                  <div>
+                    <div class="text-sm font-semibold text-[var(--h-ink)]">Pick Photos from Google Photos</div>
+                    <div class="text-xs text-[var(--h-muted)] mt-0.5">Select family memories in Google Photos — RHTHM imports full-resolution copies into your Photo Frame automatically.</div>
+                  </div>
+                  ${pickerSession ? `
+                    <div id="gp-poll-box" class="p-3 rounded-xl bg-[var(--h-surface)] border border-[var(--h-border)] space-y-2 text-xs">
+                      <div class="font-medium text-[var(--h-ink)]">Waiting for your photo selection...</div>
+                      <div class="flex flex-wrap gap-2">
+                        <a href="${esc(pickerSession.pickerUri)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] font-medium inline-flex items-center gap-1.5">
+                          ${icon('externalLink', 'w-3.5 h-3.5')} Re-open Google Photos
+                        </a>
+                        <button type="button" id="gp-check-btn" class="px-3 py-1.5 rounded-lg border border-[var(--h-border-strong)] hover:bg-[var(--h-subtle)] font-medium">Check & Import</button>
+                        <button type="button" id="gp-cancel-btn" class="px-3 py-1.5 rounded-lg h-error-soft border font-medium">Cancel</button>
+                      </div>
+                    </div>
+                  ` : `
+                    <button type="button" id="gp-start-btn" class="px-4 py-2 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center gap-2 hover:opacity-90">
+                      ${icon('image', 'w-4 h-4')}
+                      <span>${busyMsg === 'photos' ? 'Starting Picker...' : 'Open Google Photos Picker'}</span>
+                    </button>
+                  `}
+                  ${pickerError ? `<div class="text-xs text-[var(--h-error)]">${esc(pickerError)}</div>` : ''}
+                </div>
+              `}
+            </div>
+          `;
+        }
+
+        openModal({
+          title: 'Google Auth & APIs',
+          maxWidth: 'max-w-2xl',
+          body: `
+            <div class="space-y-4">
+              <div class="inline-flex flex-wrap rounded-xl border border-[var(--h-border)] bg-[var(--h-subtle)] p-1 text-xs">
+                ${[['account', 'Account & Access'], ['calendar', 'Calendar'], ['tasks', 'Tasks'], ['photos', 'Photos']].map(([id, lbl]) => `
+                  <button type="button" data-gh-tab="${id}" class="px-3 py-1.5 rounded-lg font-medium transition-all ${activeTab === id ? 'bg-[var(--h-surface)] text-[var(--h-ink)] shadow-sm' : 'text-[var(--h-muted)] hover:text-[var(--h-ink)]'}">${lbl}</button>
+                `).join('')}
+              </div>
+              ${tabBody}
+            </div>
+          `,
+          onMount: () => {
+            document.querySelectorAll('[data-gh-tab]').forEach(btn => {
+              btn.addEventListener('click', () => {
+                pickerPolling = false;
+                activeTab = btn.dataset.ghTab;
+                renderHubModal();
+              });
+            });
+
+            document.getElementById('gh-acc-sel')?.addEventListener('change', (e) => {
+              selectedAccountId = e.target.value;
+              gCalendars = [];
+              gTaskLists = [];
+            });
+
+            document.getElementById('gh-copy-redirect')?.addEventListener('click', async () => {
+              try {
+                await navigator.clipboard.writeText(redirectUri);
+                showToast('Redirect URI copied', 'success');
+              } catch {
+                document.getElementById('gh-redirect-uri')?.select();
+              }
+            });
+
+            document.querySelectorAll('[data-gh-del-acc]').forEach(btn => {
+              btn.addEventListener('click', async () => {
+                const res = await fetch(`${API_BASE}/auth/google/accounts/${encodeURIComponent(btn.dataset.ghDelAcc)}`, { method: 'DELETE' });
+                const data = await res.json().catch(() => ({}));
+                if (data.state) {
+                  state = normalizeState(data.state);
+                  ui.serverRevision = data.revision || ui.serverRevision;
+                  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+                }
+                await fetchAuthStatus();
+                render();
+                renderHubModal();
+                showToast('Google account disconnected');
+              });
+            });
+
+            document.getElementById('gh-logout-btn')?.addEventListener('click', async () => {
+              await fetch(`${API_BASE}/auth/logout`, { method: 'POST' });
+              await fetchAuthStatus();
+              if (ui.auth.authRequired) closeModal();
+              else renderHubModal();
+              render();
+              showToast('Signed out');
+            });
+
+            document.getElementById('gh-access-form')?.addEventListener('submit', async (e) => {
+              e.preventDefault();
+              const requireSignIn = document.getElementById('gh-req-signin').checked;
+              const allowedEmails = document.getElementById('gh-allow-emails').value;
+              const res = await fetch(`${API_BASE}/auth/settings`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ requireSignIn, allowedEmails })
+              });
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                showToast(data.error || 'Could not save access policy', 'error');
+                return;
+              }
+              if (data.state) {
+                state = normalizeState(data.state);
+                ui.serverRevision = data.revision || ui.serverRevision;
+                try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+              }
+              await fetchAuthStatus();
+              render();
+              renderHubModal();
+              showToast('Access policy updated', 'success');
+            });
+
+            document.getElementById('gh-load-cals')?.addEventListener('click', async () => {
+              busyMsg = 'cals';
+              renderHubModal();
+              try {
+                const res = await fetch(`${API_BASE}/google/calendars?accountId=${encodeURIComponent(accId)}`);
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Failed to load calendars');
+                gCalendars = data.calendars || [];
+              } catch (err) {
+                showToast(err.message || 'Could not load Google Calendars', 'error');
+              }
+              busyMsg = '';
+              renderHubModal();
+            });
+
+            document.querySelectorAll('[data-gh-link-cal]').forEach(btn => {
+              btn.addEventListener('click', async () => {
+                const idx = Number(btn.dataset.ghLinkCal);
+                const c = gCalendars[idx];
+                const memId = document.getElementById(`gh-cal-mem-${idx}`)?.value || state.members[0]?.id;
+                if (!c) return;
+                btn.disabled = true;
+                btn.textContent = 'Linking...';
+                try {
+                  const res = await fetch(`${API_BASE}/google/calendars/connect`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ accountId: accId, calendarId: c.id, calendarName: c.summary, accessRole: c.accessRole, memberId: memId })
+                  });
+                  const data = await res.json();
+                  if (!res.ok) throw new Error(data.error || 'Failed to link calendar');
+                  if (data.state) {
+                    state = normalizeState(data.state);
+                    ui.serverRevision = data.revision || ui.serverRevision;
+                    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+                  }
+                  render();
+                  renderHubModal();
+                  showToast(`Synced ${data.eventCount || 0} events from ${c.summary}`, 'success');
+                } catch (err) {
+                  showToast(err.message || 'Could not link calendar', 'error');
+                  renderHubModal();
+                }
+              });
+            });
+
+            document.querySelectorAll('[data-gh-sync-cal]').forEach(btn => {
+              btn.addEventListener('click', async () => {
+                const res = await fetch(`${API_BASE}/google/calendars/sync`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ linkId: btn.dataset.ghSyncCal })
+                });
+                const data = await res.json();
+                if (res.ok && data.state) {
+                  state = normalizeState(data.state);
+                  ui.serverRevision = data.revision || ui.serverRevision;
+                  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+                  render();
+                  renderHubModal();
+                  showToast('Google Calendar synced', 'success');
+                }
+              });
+            });
+
+            document.querySelectorAll('[data-gh-unlink-cal]').forEach(btn => {
+              btn.addEventListener('click', async () => {
+                const res = await fetch(`${API_BASE}/google/calendars/${encodeURIComponent(btn.dataset.ghUnlinkCal)}`, { method: 'DELETE' });
+                const data = await res.json();
+                if (res.ok && data.state) {
+                  state = normalizeState(data.state);
+                  ui.serverRevision = data.revision || ui.serverRevision;
+                  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+                  render();
+                  renderHubModal();
+                  showToast('Unlinked Google Calendar');
+                }
+              });
+            });
+
+            document.getElementById('gh-load-tasks')?.addEventListener('click', async () => {
+              busyMsg = 'tasks';
+              renderHubModal();
+              try {
+                const res = await fetch(`${API_BASE}/google/tasklists?accountId=${encodeURIComponent(accId)}`);
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Failed to load task lists');
+                gTaskLists = data.taskLists || [];
+              } catch (err) {
+                showToast(err.message || 'Could not load Google Tasks', 'error');
+              }
+              busyMsg = '';
+              renderHubModal();
+            });
+
+            document.querySelectorAll('[data-gh-link-task]').forEach(btn => {
+              btn.addEventListener('click', async () => {
+                const idx = Number(btn.dataset.ghLinkTask);
+                const tl = gTaskLists[idx];
+                const localListId = document.getElementById(`gh-task-dst-${idx}`)?.value || '';
+                if (!tl) return;
+                btn.disabled = true;
+                btn.textContent = 'Linking...';
+                try {
+                  const res = await fetch(`${API_BASE}/google/tasks/connect`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ accountId: accId, taskListId: tl.id, taskListTitle: tl.title, localListId })
+                  });
+                  const data = await res.json();
+                  if (!res.ok) throw new Error(data.error || 'Failed to link task list');
+                  if (data.state) {
+                    state = normalizeState(data.state);
+                    ui.serverRevision = data.revision || ui.serverRevision;
+                    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+                    if (data.link?.localListId) ui.activeListId = data.link.localListId;
+                  }
+                  render();
+                  renderHubModal();
+                  showToast(`Synced ${tl.title}`, 'success');
+                } catch (err) {
+                  showToast(err.message || 'Could not link task list', 'error');
+                  renderHubModal();
+                }
+              });
+            });
+
+            document.querySelectorAll('[data-gh-sync-task]').forEach(btn => {
+              btn.addEventListener('click', async () => {
+                const res = await fetch(`${API_BASE}/google/tasks/sync`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ linkId: btn.dataset.ghSyncTask })
+                });
+                const data = await res.json();
+                if (res.ok && data.state) {
+                  state = normalizeState(data.state);
+                  ui.serverRevision = data.revision || ui.serverRevision;
+                  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+                  render();
+                  renderHubModal();
+                  showToast('Google Tasks synced', 'success');
+                }
+              });
+            });
+
+            document.querySelectorAll('[data-gh-unlink-task]').forEach(btn => {
+              btn.addEventListener('click', async () => {
+                const res = await fetch(`${API_BASE}/google/tasks/${encodeURIComponent(btn.dataset.ghUnlinkTask)}`, { method: 'DELETE' });
+                const data = await res.json();
+                if (res.ok && data.state) {
+                  state = normalizeState(data.state);
+                  ui.serverRevision = data.revision || ui.serverRevision;
+                  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+                  render();
+                  renderHubModal();
+                  showToast('Unlinked Google Task list');
+                }
+              });
+            });
+
+            document.getElementById('gp-start-btn')?.addEventListener('click', async () => {
+              busyMsg = 'photos';
+              pickerError = '';
+              renderHubModal();
+              try {
+                const res = await fetch(`${API_BASE}/google/photos/session`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ accountId: accId })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Could not start Google Photos Picker');
+                pickerSession = data.session;
+                if (pickerSession?.pickerUri) {
+                  window.open(pickerSession.pickerUri, '_blank', 'noopener');
+                }
+                busyMsg = '';
+                renderHubModal();
+                startPickerPolling();
+              } catch (err) {
+                busyMsg = '';
+                pickerError = err.message || 'Could not start picker';
+                renderHubModal();
+              }
+            });
+
+            document.getElementById('gp-check-btn')?.addEventListener('click', async () => {
+              if (!pickerSession) return;
+              const res = await fetch(`${API_BASE}/google/photos/import`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ accountId: accId, sessionId: pickerSession.sessionId })
+              });
+              const data = await res.json().catch(() => ({}));
+              if (res.ok && data.ready) {
+                pickerPolling = false;
+                pickerSession = null;
+                if (data.state) {
+                  state = normalizeState(data.state);
+                  ui.serverRevision = data.revision || ui.serverRevision;
+                  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+                }
+                render();
+                renderHubModal();
+                showToast(`Imported ${data.importedCount || 0} Google Photos`, 'success');
+              } else {
+                showToast('Finish selecting photos in Google Photos first');
+              }
+            });
+
+            document.getElementById('gp-cancel-btn')?.addEventListener('click', () => {
+              pickerPolling = false;
+              pickerSession = null;
+              renderHubModal();
+            });
+          }
+        });
+      };
+
+      renderHubModal();
+    }
+
     function openCalendarSyncModal(initialProvider = 'google') {
       let activeProvider = initialProvider;
       const guides = {
@@ -3102,6 +3901,22 @@ Steps:
                   <button type="button" data-sync-prov="${id}" class="px-3 py-1.5 rounded-lg font-medium transition-all ${activeProvider === id ? 'bg-[var(--h-surface)] text-[var(--h-ink)] shadow-sm' : 'text-[var(--h-muted)] hover:text-[var(--h-ink)]'}">${lbl}</button>
                 `).join('')}
               </div>
+
+              ${activeProvider === 'google' && API_BASE ? `
+                <div class="p-3.5 rounded-xl border border-[var(--h-border)] bg-[var(--h-subtle)]/70 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div class="font-semibold text-[var(--h-ink)] flex items-center gap-1.5">
+                      ${icon('google', 'w-3.5 h-3.5')}
+                      <span>Two-Way Google Calendar API</span>
+                      ${state.googleCalendarLinks.length ? `<span class="px-1.5 py-0.5 rounded h-success-soft border text-[11px] font-medium">${state.googleCalendarLinks.length} linked</span>` : ''}
+                    </div>
+                    <p class="text-[var(--h-muted)] mt-0.5">Sign in with Google to read, create, edit, and delete events across Google &amp; RHTHM.</p>
+                  </div>
+                  <button type="button" id="mcs-open-google-cal" class="px-3 py-1.5 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] font-medium shrink-0">
+                    ${ui.auth?.accounts?.length ? 'Manage Google Calendars' : 'Connect Google (2-Way)'}
+                  </button>
+                </div>
+              ` : ''}
 
               <!-- Setup Instructions -->
               <div class="p-3.5 rounded-xl bg-[var(--h-bg)] border border-[var(--h-border)] text-xs text-[var(--h-muted)] leading-relaxed">
@@ -3202,6 +4017,11 @@ Steps:
             </div>
           `,
           onMount: () => {
+            document.getElementById('mcs-open-google-cal')?.addEventListener('click', () => {
+              closeModal();
+              openGoogleHubModal('calendar');
+            });
+
             document.querySelectorAll('[data-sync-prov]').forEach(btn => {
               btn.addEventListener('click', () => {
                 activeProvider = btn.dataset.syncProv;
@@ -3523,9 +4343,33 @@ Steps:
     // =========================================================================
     // 12. RENDER VIEWS (MODERN EDITORIAL LIGHT MODE)
     // =========================================================================
+    function renderAuthGate() {
+      const startHref = API_BASE ? `${API_BASE}/auth/google/start` : '#';
+      return `
+        <div class="min-h-screen w-full flex items-center justify-center p-6 bg-[var(--h-bg)]">
+          <div class="w-full max-w-md rounded-2xl border border-[var(--h-border)] bg-[var(--h-surface)] p-7 shadow-sm space-y-5 text-center">
+            <div class="flex justify-center">${brandLogo('w-12 h-12')}</div>
+            <div class="space-y-1.5">
+              <div class="text-xl font-semibold tracking-[-0.02em] text-[var(--h-ink)]">RHTHM</div>
+              <p class="text-sm text-[var(--h-muted)]">Sign in with an approved family Google account to access this board.</p>
+            </div>
+            <a href="${esc(startHref)}" class="w-full py-2.5 px-4 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-sm font-medium inline-flex items-center justify-center gap-2 hover:opacity-90">
+              ${icon('google', 'w-4 h-4')}
+              <span>Sign in with Google</span>
+            </a>
+          </div>
+        </div>
+      `;
+    }
+
     function render() {
       const app = document.getElementById('app');
       if (!app) return;
+
+      if (API_BASE && ui.auth?.authRequired) {
+        app.innerHTML = renderAuthGate();
+        return;
+      }
 
       if (ui.photoFrameOpen) {
         app.innerHTML = renderPhotoFrameOverlay();
@@ -3592,6 +4436,10 @@ Steps:
           </div>
 
           <div class="space-y-1 pt-4 border-t border-[var(--h-border)]">
+            <button type="button" data-action="open-google" class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--h-muted)] hover:text-[var(--h-ink)] hover:bg-[var(--h-subtle)]">
+              <span class="flex items-center gap-2">${icon('google', 'w-3.5 h-3.5')} <span>${ui.auth?.accounts?.length ? 'Google' : 'Google & APIs'}</span></span>
+              ${ui.auth?.accounts?.length ? `<span class="px-1.5 py-0.5 rounded-full h-success-soft border text-[11px] font-semibold tabular-nums">${ui.auth.accounts.length}</span>` : ''}
+            </button>
             <button type="button" data-action="toggle-lock" class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--h-muted)] hover:text-[var(--h-ink)] hover:bg-[var(--h-subtle)]">
               <span class="flex items-center gap-2">${icon(state.settings.parentLock ? 'lock' : 'unlock', 'w-3.5 h-3.5')} <span>Parent Lock</span></span>
               <span class="${state.settings.parentLock ? 'text-[var(--h-accent)] font-semibold' : 'text-[var(--h-faint)]'}">${state.settings.parentLock ? 'ON' : 'OFF'}</span>
@@ -3689,6 +4537,10 @@ Steps:
             </button>
             <button type="button" data-tab="import" class="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-[var(--h-subtle)] text-sm font-medium">
               ${icon('sparkles', 'w-4 h-4')} Magic Import & .ics Sync
+            </button>
+            <button type="button" data-action="open-google" class="w-full flex items-center justify-between p-3 rounded-xl hover:bg-[var(--h-subtle)] text-sm font-medium">
+              <span class="flex items-center gap-3">${icon('google', 'w-4 h-4')} Google Auth & APIs</span>
+              ${ui.auth?.accounts?.length ? `<span class="px-2 py-0.5 rounded-full text-xs h-success-soft border">${ui.auth.accounts.length}</span>` : ''}
             </button>
             <button type="button" data-action="toggle-lock" class="w-full flex items-center justify-between p-3 rounded-xl hover:bg-[var(--h-subtle)] text-sm font-medium">
               <span class="flex items-center gap-3">${icon(state.settings.parentLock ? 'lock' : 'unlock', 'w-4 h-4')} Parent Lock</span>
@@ -4410,9 +5262,16 @@ Steps:
         <div class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl sm:text-2xl font-semibold tracking-[-0.03em]">Shared Lists</h1>
-            <button type="button" data-action="new-list" class="px-3.5 py-1.5 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center gap-1.5">
-              ${icon('plus', 'w-3.5 h-3.5')} New List
-            </button>
+            <div class="flex items-center gap-2">
+              ${API_BASE ? `
+                <button type="button" data-action="open-google-tasks" class="px-3 py-1.5 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] hover:bg-[var(--h-subtle)] text-xs font-medium inline-flex items-center gap-1.5">
+                  ${icon('google', 'w-3.5 h-3.5')} Google Tasks
+                </button>
+              ` : ''}
+              <button type="button" data-action="new-list" class="px-3.5 py-1.5 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center gap-1.5">
+                ${icon('plus', 'w-3.5 h-3.5')} New List
+              </button>
+            </div>
           </div>
 
           <!-- Mobile List Pills -->
@@ -4451,11 +5310,13 @@ Steps:
             <!-- Detail Checklist Pane -->
             <div class="md:col-span-8 lg:col-span-9 p-4 sm:p-5 space-y-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                   <h2 class="text-lg font-semibold tracking-[-0.02em]">${esc(activeList.name)}</h2>
                   ${activeList.isGrocery ? '<span class="px-2 py-0.5 rounded-full h-chip-soft text-xs font-medium">Auto-Aisle</span>' : ''}
+                  ${activeList.googleTaskLinkId ? '<span class="px-2 py-0.5 rounded-full h-success-soft border text-xs font-medium">Google Tasks</span>' : ''}
                 </div>
                 <div class="flex flex-wrap gap-2 text-xs">
+                  ${activeList.googleTaskLinkId && API_BASE ? `<button type="button" data-sync-google-list="${esc(activeList.googleTaskLinkId)}" class="px-2.5 py-1 rounded-lg border border-[var(--h-border)] hover:bg-[var(--h-subtle)] inline-flex items-center gap-1">${icon('refresh', 'w-3 h-3')} Sync</button>` : ''}
                   ${doneItems.length > 0 ? `<button type="button" data-action="uncheck-all-list" class="px-2.5 py-1 rounded-lg border border-[var(--h-border)] hover:bg-[var(--h-subtle)]">Uncheck All</button>` : ''}
                   ${doneItems.length > 0 ? `<button type="button" data-action="clear-done-list" class="px-2.5 py-1 rounded-lg h-error-soft border">Clear Completed (${doneItems.length})</button>` : ''}
                 </div>
@@ -4907,6 +5768,9 @@ Steps:
         btn.addEventListener('click', () => {
           const act = btn.dataset.action;
           if (act === 'open-settings') openSettingsModal();
+          else if (act === 'open-google') openGoogleHubModal('account');
+          else if (act === 'open-google-tasks') openGoogleHubModal('tasks');
+          else if (act === 'open-google-photos') openGoogleHubModal('photos');
           else if (act === 'open-cal-sync') openCalendarSyncModal();
           else if (act === 'open-photos') { ui.photoFrameOpen = true; render(); }
           else if (act === 'open-timer') startTimerModal(null, 10);
@@ -5134,31 +5998,125 @@ Steps:
       document.querySelectorAll('[data-claim-approve]').forEach(b => b.addEventListener('click', () => handleClaimDecision(b.dataset.claimApprove, true)));
       document.querySelectorAll('[data-claim-decline]').forEach(b => b.addEventListener('click', () => handleClaimDecision(b.dataset.claimDecline, false)));
 
+      document.querySelectorAll('[data-sync-google-list]').forEach(b => b.addEventListener('click', async () => {
+        if (!API_BASE) return;
+        b.disabled = true;
+        try {
+          const res = await fetch(`${API_BASE}/google/tasks/sync`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ linkId: b.dataset.syncGoogleList })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Sync failed');
+          if (data.state) {
+            state = normalizeState(data.state);
+            ui.serverRevision = data.revision || ui.serverRevision;
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+          }
+          render();
+          showToast('Google Tasks synced', 'success');
+        } catch (err) {
+          showToast(err.message || 'Could not sync Google Tasks', 'error');
+          render();
+        }
+      }));
       document.querySelectorAll('[data-select-list]').forEach(b => b.addEventListener('click', () => { ui.activeListId = b.dataset.selectList; render(); }));
-      document.getElementById('list-add-form')?.addEventListener('submit', (e) => {
+      document.getElementById('list-add-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const inp = document.getElementById('list-add-input');
         const text = inp.value.trim();
         const lst = state.lists.find(l => l.id === ui.activeListId) || state.lists[0];
         if (!text || !lst) return;
-        lst.items.unshift({ id: uid('li'), text, aisle: lst.isGrocery ? guessAisle(text) : 'Other', checked: false, note: '' });
+        const aisle = lst.isGrocery ? guessAisle(text) : 'Other';
+        if (API_BASE && lst.googleTaskLinkId) {
+          try {
+            const res = await fetch(`${API_BASE}/google/tasks/item`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ listId: lst.id, text, aisle })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not add task');
+            if (data.state) {
+              state = normalizeState(data.state);
+              ui.serverRevision = data.revision || ui.serverRevision;
+              try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+            }
+            render();
+            document.getElementById('list-add-input')?.focus();
+            return;
+          } catch (err) {
+            showToast(err.message || 'Google Tasks sync error', 'error');
+            return;
+          }
+        }
+        lst.items.unshift({ id: uid('li'), text, aisle, checked: false, note: '' });
         commitState();
         render();
         document.getElementById('list-add-input')?.focus();
       });
-      document.querySelectorAll('[data-toggle-list-item]').forEach(chk => chk.addEventListener('change', () => {
+      document.querySelectorAll('[data-toggle-list-item]').forEach(chk => chk.addEventListener('change', async () => {
         const lst = state.lists.find(l => l.id === ui.activeListId);
         const item = lst?.items.find(i => i.id === chk.dataset.toggleListItem);
-        if (item) { item.checked = !item.checked; commitState(); render(); }
+        if (!item) return;
+        const nextChecked = !item.checked;
+        if (API_BASE && lst.googleTaskLinkId) {
+          item.checked = nextChecked;
+          render();
+          try {
+            const res = await fetch(`${API_BASE}/google/tasks/item`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ listId: lst.id, itemId: item.id, checked: nextChecked })
+            });
+            const data = await res.json();
+            if (res.ok && data.state) {
+              state = normalizeState(data.state);
+              ui.serverRevision = data.revision || ui.serverRevision;
+              try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+              render();
+            }
+          } catch (err) {
+            showToast(err.message || 'Google Tasks sync error', 'error');
+          }
+          return;
+        }
+        item.checked = nextChecked;
+        commitState();
+        render();
       }));
       document.querySelectorAll('[data-aisle-select]').forEach(sel => sel.addEventListener('change', () => {
         const lst = state.lists.find(l => l.id === ui.activeListId);
         const item = lst?.items.find(i => i.id === sel.dataset.aisleSelect);
         if (item) { item.aisle = sel.value; commitState(); render(); }
       }));
-      document.querySelectorAll('[data-del-list-item]').forEach(btn => btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-del-list-item]').forEach(btn => btn.addEventListener('click', async () => {
         const lst = state.lists.find(l => l.id === ui.activeListId);
-        if (lst) { lst.items = lst.items.filter(i => i.id !== btn.dataset.delListItem); commitState(); render(); }
+        if (!lst) return;
+        const itemId = btn.dataset.delListItem;
+        if (API_BASE && lst.googleTaskLinkId) {
+          try {
+            const res = await fetch(`${API_BASE}/google/tasks/item`, {
+              method: 'DELETE',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ listId: lst.id, itemId })
+            });
+            const data = await res.json();
+            if (res.ok && data.state) {
+              state = normalizeState(data.state);
+              ui.serverRevision = data.revision || ui.serverRevision;
+              try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+              render();
+            }
+          } catch (err) {
+            showToast(err.message || 'Google Tasks delete error', 'error');
+          }
+          return;
+        }
+        lst.items = lst.items.filter(i => i.id !== itemId);
+        commitState();
+        render();
       }));
 
       document.querySelectorAll('[data-import-mode]').forEach(b => b.addEventListener('click', () => { ui.importMode = b.dataset.importMode; ui.importParsed = []; render(); }));

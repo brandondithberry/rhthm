@@ -7,9 +7,28 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { parseICS, buildICSFromState, normalizeTimeZone } from './ics.mjs';
 import { createWeatherClient, extractClientIP, formatWeatherSummary } from './weather.mjs';
+import { createGoogleAuthStore, createGoogleClient, createPkcePair, parseCookies } from './google.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
+
+const SERVER_AISLE_RULES = [
+  ['Produce', ['apple','avocado','banana','basil','berry','berries','broccoli','carrot','celery','cilantro','corn','cucumber','garlic','ginger','grape','herb','kale','lemon','lettuce','lime','mushroom','onion','orange','parsley','peach','pear','pepper','potato','romaine','spinach','squash','strawberry','tomato','zucchini','salad']],
+  ['Meat & Seafood', ['bacon','beef','chicken','cod','fish','ham','lamb','pork','salmon','sausage','shrimp','steak','tuna','turkey','wings','breast']],
+  ['Dairy', ['butter','cheddar','cheese','cream','egg','eggs','feta','milk','mozzarella','parmesan','ricotta','yogurt']],
+  ['Bakery', ['bagel','baguette','bread','brioche','bun','buns','croissant','naan','pita','roll','sourdough','tortilla','tortillas','crust']],
+  ['Pantry', ['bean','beans','broth','cereal','chickpea','coffee','flour','honey','jam','ketchup','maple','mustard','noodle','oats','oil','pasta','peanut butter','rice','salsa','salt','sauce','soy sauce','spice','stock','sugar','tea','vinegar']],
+  ['Frozen', ['edamame','frozen','ice cream','peas','pizza','waffle','fries']],
+  ['Household', ['foil','bag','bags','bleach','cleaner','detergent','soap','napkin','paper towel','sponge','tissue','toilet paper','trash bag','ziploc','toothpaste','shampoo']]
+];
+
+function guessAisleServer(text) {
+  const low = String(text || '').toLowerCase();
+  for (const [aisle, words] of SERVER_AISLE_RULES) {
+    if (words.some(w => low.includes(w))) return aisle;
+  }
+  return 'Other';
+}
 
 function isPrivateOrReservedIP(ip) {
   if (!ip) return true;
@@ -181,12 +200,29 @@ export async function createServer({
   autoSyncMs = 15 * 60 * 1000,
   weatherAutoSyncMs = 30 * 60 * 1000,
   allowLocalIcsForTest = false,
-  weatherFetch = fetch
+  weatherFetch = fetch,
+  googleConfig = null,
+  googleFetch = fetch
 } = {}) {
   const weatherClient = createWeatherClient({ fetchImpl: weatherFetch });
   const photosDir = path.join(dataDir, 'photos');
   const statePath = path.join(dataDir, 'rhthm-state.json');
   await fs.mkdir(photosDir, { recursive: true });
+
+  const gCfg = {
+    clientId: String(googleConfig?.clientId ?? process.env.GOOGLE_CLIENT_ID ?? '').trim(),
+    clientSecret: String(googleConfig?.clientSecret ?? process.env.GOOGLE_CLIENT_SECRET ?? '').trim(),
+    publicBaseUrl: String(googleConfig?.publicBaseUrl ?? process.env.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '')
+  };
+  const authStore = createGoogleAuthStore({ authPath: path.join(dataDir, 'rhthm-auth.json') });
+  await authStore.load();
+  const googleClient = createGoogleClient({
+    clientId: gCfg.clientId,
+    clientSecret: gCfg.clientSecret,
+    fetchImpl: googleFetch,
+    authStore
+  });
+  const pendingOAuthStates = new Map();
 
   let persistedState = null;
   let revision = 0;
@@ -216,6 +252,43 @@ export async function createServer({
 
   const sseClients = new Set();
 
+  function resolveBaseUrl(req) {
+    if (gCfg.publicBaseUrl) return gCfg.publicBaseUrl;
+    const protoHdr = String(req.headers?.['x-forwarded-proto'] || '').split(',')[0].trim();
+    const proto = protoHdr || (req.socket?.encrypted ? 'https' : 'http');
+    const host = String(req.headers?.host || 'localhost');
+    return `${proto}://${host}`;
+  }
+
+  function isHttpsRequest(req) {
+    return resolveBaseUrl(req).startsWith('https://');
+  }
+
+  function getAuthContext(req) {
+    const cookies = parseCookies(req.headers?.cookie);
+    const rawSessionToken = cookies.rhthm_session || '';
+    const sessInfo = authStore.getSession(rawSessionToken);
+    const ga = persistedState?.settings?.googleAuth || {};
+    const requireSignIn = Boolean(ga.requireSignIn);
+    const allowedEmails = Array.isArray(ga.allowedEmails)
+      ? ga.allowedEmails.map(e => String(e || '').trim().toLowerCase()).filter(Boolean)
+      : [];
+    const rawUser = sessInfo?.account || null;
+    const userAllowed = rawUser
+      ? (allowedEmails.length === 0 || allowedEmails.includes(String(rawUser.email || '').toLowerCase()))
+      : false;
+    const authRequired = Boolean(requireSignIn && googleClient.isConfigured() && (!rawUser || !userAllowed));
+    return {
+      rawSessionToken,
+      rawUser,
+      user: (!requireSignIn || userAllowed) ? rawUser : null,
+      userAllowed,
+      requireSignIn,
+      allowedEmails,
+      authRequired
+    };
+  }
+
   function broadcastState(clientId) {
     const payload = `event: state\ndata: ${JSON.stringify({ revision, clientId, state: persistedState })}\n\n`;
     for (const res of sseClients) {
@@ -238,15 +311,33 @@ export async function createServer({
   function ensureStateObject() {
     if (!persistedState || typeof persistedState !== 'object') {
       persistedState = {
-        settings: { familyName: 'Our Family', timeZone: 'America/Los_Angeles' },
+        settings: {
+          familyName: 'Our Family',
+          timeZone: 'America/Los_Angeles',
+          googleAuth: { requireSignIn: false, allowedEmails: [] }
+        },
         members: [],
         events: [],
-        icsSubscriptions: []
+        lists: [],
+        photos: [],
+        icsSubscriptions: [],
+        googleCalendarLinks: [],
+        googleTaskLinks: []
       };
     }
     if (!Array.isArray(persistedState.events)) persistedState.events = [];
+    if (!Array.isArray(persistedState.lists)) persistedState.lists = [];
+    if (!Array.isArray(persistedState.photos)) persistedState.photos = [];
     if (!Array.isArray(persistedState.icsSubscriptions)) persistedState.icsSubscriptions = [];
+    if (!Array.isArray(persistedState.googleCalendarLinks)) persistedState.googleCalendarLinks = [];
+    if (!Array.isArray(persistedState.googleTaskLinks)) persistedState.googleTaskLinks = [];
     if (!persistedState.settings || typeof persistedState.settings !== 'object') persistedState.settings = {};
+    if (!persistedState.settings.googleAuth || typeof persistedState.settings.googleAuth !== 'object') {
+      persistedState.settings.googleAuth = { requireSignIn: false, allowedEmails: [] };
+    }
+    if (!Array.isArray(persistedState.settings.googleAuth.allowedEmails)) {
+      persistedState.settings.googleAuth.allowedEmails = [];
+    }
   }
 
   async function syncOneSubscription({ id, url, name, provider, memberId, timeZone }, { commit = true } = {}) {
@@ -367,6 +458,186 @@ export async function createServer({
     return snapshot;
   }
 
+  async function syncOneGoogleCalendarLink(link, { commit = true } = {}) {
+    ensureStateObject();
+    const tz = normalizeTimeZone(persistedState.settings.timeZone || 'America/Los_Angeles');
+    const resolvedMemberId = link.memberId !== undefined ? link.memberId : (persistedState.members?.[0]?.id || null);
+    const pulled = await googleClient.listCalendarEvents(link.accountId, link.calendarId, {
+      memberId: resolvedMemberId,
+      linkId: link.id,
+      targetTimeZone: tz
+    });
+
+    const prevByGoogleId = new Map();
+    for (const ev of persistedState.events) {
+      if (ev.googleLinkId === link.id && ev.googleEventId) {
+        prevByGoogleId.set(ev.googleEventId, ev);
+      }
+    }
+
+    const mergedEvents = pulled.map(ev => {
+      const prev = prevByGoogleId.get(ev.googleEventId);
+      if (prev && Array.isArray(prev.memberIds) && prev.memberIds.length) {
+        return { ...ev, memberIds: prev.memberIds };
+      }
+      return ev;
+    });
+
+    persistedState.events = persistedState.events.filter(ev => ev.googleLinkId !== link.id);
+    persistedState.events.push(...mergedEvents);
+
+    const nowDisplay = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hour: 'numeric',
+      minute: '2-digit'
+    }).format(new Date());
+
+    const updatedLink = {
+      ...link,
+      memberId: resolvedMemberId,
+      eventCount: mergedEvents.length,
+      lastSynced: nowDisplay,
+      lastSyncedIso: new Date().toISOString(),
+      lastError: null
+    };
+    const idx = persistedState.googleCalendarLinks.findIndex(l => l.id === link.id);
+    if (idx >= 0) persistedState.googleCalendarLinks[idx] = updatedLink;
+    else persistedState.googleCalendarLinks.push(updatedLink);
+
+    if (commit) await saveAndBroadcast('server-sync');
+    return { link: updatedLink, eventCount: mergedEvents.length };
+  }
+
+  async function syncAllGoogleCalendarLinks() {
+    ensureStateObject();
+    const results = [];
+    let changed = false;
+    for (const link of [...persistedState.googleCalendarLinks]) {
+      try {
+        const res = await syncOneGoogleCalendarLink(link, { commit: false });
+        results.push({ id: link.id, ok: true, eventCount: res.eventCount });
+        changed = true;
+      } catch (err) {
+        link.lastError = err?.message || 'Google Calendar sync failed';
+        results.push({ id: link.id, ok: false, error: link.lastError });
+        changed = true;
+      }
+    }
+    if (changed) await saveAndBroadcast('server-sync');
+    return results;
+  }
+
+  async function syncOneGoogleTaskLink(link, { commit = true } = {}) {
+    ensureStateObject();
+    const tz = normalizeTimeZone(persistedState.settings.timeZone || 'America/Los_Angeles');
+    let targetList = persistedState.lists.find(l => l.id === link.localListId);
+    if (!targetList) {
+      targetList = {
+        id: link.localListId || ('lst_gt_' + randomUUID().slice(0, 8)),
+        name: link.taskListTitle || 'Google Tasks',
+        isGrocery: /grocer|shop/i.test(link.taskListTitle || ''),
+        items: [],
+        googleTaskLinkId: link.id
+      };
+      persistedState.lists.push(targetList);
+      link.localListId = targetList.id;
+    }
+    targetList.googleTaskLinkId = link.id;
+    if (!Array.isArray(targetList.items)) targetList.items = [];
+
+    const remoteTasks = await googleClient.listTasks(link.accountId, link.taskListId);
+    const remoteById = new Map(remoteTasks.map(t => [t.id, t]));
+    const localByGoogleId = new Map();
+    const localByTitle = new Map();
+    for (const item of targetList.items) {
+      if (item.googleTaskId) localByGoogleId.set(item.googleTaskId, item);
+      else localByTitle.set(String(item.text || '').trim().toLowerCase(), item);
+    }
+
+    const nextItems = [];
+    const pushedRemoteIds = new Set();
+
+    // Keep & update existing items matched on Google, plus push unlinked local items to Google
+    for (const item of targetList.items) {
+      if (item.googleTaskId) {
+        const remote = remoteById.get(item.googleTaskId);
+        if (remote) {
+          nextItems.push({
+            ...item,
+            text: remote.title,
+            checked: remote.checked,
+            note: remote.notes || item.note || '',
+            googleTaskId: remote.id
+          });
+          pushedRemoteIds.add(remote.id);
+        }
+        // If item had googleTaskId and is missing on remote, it was deleted on Google -> omit
+      } else {
+        const matchedRemote = remoteTasks.find(
+          r => !pushedRemoteIds.has(r.id) && r.title.trim().toLowerCase() === String(item.text || '').trim().toLowerCase()
+        );
+        if (matchedRemote) {
+          nextItems.push({
+            ...item,
+            text: matchedRemote.title,
+            checked: matchedRemote.checked,
+            note: matchedRemote.notes || item.note || '',
+            googleTaskId: matchedRemote.id
+          });
+          pushedRemoteIds.add(matchedRemote.id);
+        } else if (String(item.text || '').trim()) {
+          try {
+            const created = await googleClient.createTask(link.accountId, link.taskListId, {
+              title: item.text,
+              notes: item.note || '',
+              checked: Boolean(item.checked)
+            });
+            nextItems.push({ ...item, googleTaskId: created.id });
+          } catch {
+            nextItems.push(item);
+          }
+        }
+      }
+    }
+
+    // Add newly discovered remote tasks not yet locally tracked
+    for (const remote of remoteTasks) {
+      if (pushedRemoteIds.has(remote.id) || localByGoogleId.has(remote.id)) continue;
+      if (localByTitle.has(remote.title.trim().toLowerCase())) continue;
+      nextItems.unshift({
+        id: 'gli_' + randomUUID().slice(0, 8),
+        text: remote.title,
+        aisle: targetList.isGrocery ? guessAisleServer(remote.title) : 'Other',
+        checked: Boolean(remote.checked),
+        note: remote.notes || '',
+        googleTaskId: remote.id
+      });
+    }
+
+    targetList.items = nextItems;
+
+    const nowDisplay = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hour: 'numeric',
+      minute: '2-digit'
+    }).format(new Date());
+
+    const updatedLink = {
+      ...link,
+      localListId: targetList.id,
+      itemCount: targetList.items.length,
+      lastSynced: nowDisplay,
+      lastSyncedIso: new Date().toISOString(),
+      lastError: null
+    };
+    const idx = persistedState.googleTaskLinks.findIndex(l => l.id === link.id);
+    if (idx >= 0) persistedState.googleTaskLinks[idx] = updatedLink;
+    else persistedState.googleTaskLinks.push(updatedLink);
+
+    if (commit) await saveAndBroadcast('server-sync');
+    return { link: updatedLink, list: targetList, itemCount: targetList.items.length };
+  }
+
   const heartbeat = setInterval(() => {
     for (const res of sseClients) {
       try {
@@ -383,6 +654,9 @@ export async function createServer({
     autoSyncTimer = setInterval(() => {
       if (persistedState?.icsSubscriptions?.length) {
         syncAllSubscriptions().catch(() => {});
+      }
+      if (persistedState?.googleCalendarLinks?.length && googleClient.isConfigured()) {
+        syncAllGoogleCalendarLinks().catch(() => {});
       }
     }, autoSyncMs);
     autoSyncTimer.unref();
@@ -424,6 +698,15 @@ export async function createServer({
         const mf = await fs.readFile(path.join(PUBLIC_DIR, 'manifest.json'), 'utf8');
         res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8' });
         res.end(mf);
+        return;
+      }
+
+      const authCtx = getAuthContext(req);
+      const isPublicApi = pathname === '/api/health'
+        || pathname === '/api/export.ics'
+        || pathname.startsWith('/api/auth/');
+      if (pathname.startsWith('/api/') && !isPublicApi && authCtx.authRequired) {
+        sendJson(res, 401, { error: 'Sign in with Google required', authRequired: true });
         return;
       }
 
@@ -539,6 +822,477 @@ export async function createServer({
           throw Object.assign(new Error('Could not detect location automatically. Try GPS or search by city.'), { statusCode: 502 });
         }
         sendJson(res, 200, { ok: true, weather, revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/auth/me') {
+        const redirectUri = `${resolveBaseUrl(req)}/api/auth/google/callback`;
+        sendJson(res, 200, {
+          ok: true,
+          configured: googleClient.isConfigured(),
+          redirectUri,
+          requireSignIn: authCtx.requireSignIn,
+          allowedEmails: authCtx.authRequired ? [] : authCtx.allowedEmails,
+          authRequired: authCtx.authRequired,
+          user: authCtx.user,
+          accounts: authCtx.authRequired ? [] : authStore.listPublicAccounts()
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/auth/google/start') {
+        const redirectUri = `${resolveBaseUrl(req)}/api/auth/google/callback`;
+        const { codeVerifier, codeChallenge, state } = createPkcePair();
+        const now = Date.now();
+        for (const [k, v] of pendingOAuthStates.entries()) {
+          if (now - v.createdAt > 10 * 60 * 1000) pendingOAuthStates.delete(k);
+        }
+        pendingOAuthStates.set(state, { codeVerifier, redirectUri, createdAt: now });
+        const loginHint = urlObj.searchParams.get('login_hint') || '';
+        const authUrl = googleClient.buildAuthUrl({ redirectUri, state, codeChallenge, loginHint });
+        res.writeHead(302, { Location: authUrl, 'Cache-Control': 'no-store' });
+        res.end();
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/auth/google/callback') {
+        const oauthErr = urlObj.searchParams.get('error');
+        if (oauthErr) {
+          res.writeHead(302, { Location: `/?auth_error=${encodeURIComponent(oauthErr)}` });
+          res.end();
+          return;
+        }
+        const code = urlObj.searchParams.get('code') || '';
+        const stateParam = urlObj.searchParams.get('state') || '';
+        const pending = pendingOAuthStates.get(stateParam);
+        pendingOAuthStates.delete(stateParam);
+        if (!pending || !code) {
+          res.writeHead(302, { Location: '/?auth_error=invalid_state' });
+          res.end();
+          return;
+        }
+        let exchanged;
+        try {
+          exchanged = await googleClient.exchangeCode({
+            code,
+            codeVerifier: pending.codeVerifier,
+            redirectUri: pending.redirectUri
+          });
+        } catch (err) {
+          res.writeHead(302, { Location: `/?auth_error=${encodeURIComponent(err?.message || 'oauth_failed')}` });
+          res.end();
+          return;
+        }
+
+        const ga = persistedState?.settings?.googleAuth || {};
+        const allow = Array.isArray(ga.allowedEmails)
+          ? ga.allowedEmails.map(e => String(e || '').trim().toLowerCase()).filter(Boolean)
+          : [];
+        if ((ga.requireSignIn || allow.length > 0) && allow.length > 0 && !allow.includes(exchanged.profile.email.toLowerCase())) {
+          res.writeHead(302, { Location: '/?auth_error=not_allowed' });
+          res.end();
+          return;
+        }
+
+        const account = await authStore.upsertAccount(exchanged.profile, exchanged.tokens);
+        const sessionToken = await authStore.createSession(account.id);
+        const cookieFlags = ['HttpOnly', 'Path=/', 'SameSite=Lax', 'Max-Age=2592000', ...(isHttpsRequest(req) ? ['Secure'] : [])];
+        res.writeHead(302, {
+          'Set-Cookie': `rhthm_session=${encodeURIComponent(sessionToken)}; ${cookieFlags.join('; ')}`,
+          Location: '/?google_connected=1',
+          'Cache-Control': 'no-store'
+        });
+        res.end();
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/auth/logout') {
+        await authStore.deleteSession(authCtx.rawSessionToken);
+        const cookieFlags = ['HttpOnly', 'Path=/', 'SameSite=Lax', 'Max-Age=0', ...(isHttpsRequest(req) ? ['Secure'] : [])];
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Set-Cookie': `rhthm_session=; ${cookieFlags.join('; ')}`
+        });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+
+      if (req.method === 'DELETE' && pathname.startsWith('/api/auth/google/accounts/')) {
+        if (authCtx.authRequired) {
+          sendJson(res, 401, { error: 'Sign in with Google required', authRequired: true });
+          return;
+        }
+        const id = decodeURIComponent(pathname.slice('/api/auth/google/accounts/'.length));
+        const wasCurrentUser = authCtx.rawUser?.id === id;
+        await authStore.removeAccount(id);
+        ensureStateObject();
+        const removedCalLinkIds = new Set(persistedState.googleCalendarLinks.filter(l => l.accountId === id).map(l => l.id));
+        persistedState.googleCalendarLinks = persistedState.googleCalendarLinks.filter(l => l.accountId !== id);
+        persistedState.events = persistedState.events.filter(ev => !removedCalLinkIds.has(ev.googleLinkId));
+        const removedTaskLinkIds = new Set(persistedState.googleTaskLinks.filter(l => l.accountId === id).map(l => l.id));
+        persistedState.googleTaskLinks = persistedState.googleTaskLinks.filter(l => l.accountId !== id);
+        for (const lst of persistedState.lists) {
+          if (removedTaskLinkIds.has(lst.googleTaskLinkId)) delete lst.googleTaskLinkId;
+        }
+        await saveAndBroadcast('server-sync');
+        if (wasCurrentUser) {
+          const cookieFlags = ['HttpOnly', 'Path=/', 'SameSite=Lax', 'Max-Age=0', ...(isHttpsRequest(req) ? ['Secure'] : [])];
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Set-Cookie': `rhthm_session=; ${cookieFlags.join('; ')}`
+          });
+          res.end(JSON.stringify({ ok: true, accounts: authStore.listPublicAccounts(), revision, state: persistedState }));
+          return;
+        }
+        sendJson(res, 200, { ok: true, accounts: authStore.listPublicAccounts(), revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'PUT' && pathname === '/api/auth/settings') {
+        if (authCtx.authRequired) {
+          sendJson(res, 401, { error: 'Sign in with Google required', authRequired: true });
+          return;
+        }
+        const body = await readJsonBody(req, 16 * 1024);
+        ensureStateObject();
+        const nextRequire = Boolean(body?.requireSignIn);
+        if (nextRequire && !googleClient.isConfigured()) {
+          throw Object.assign(new Error('Configure GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET first'), { statusCode: 400 });
+        }
+        if (nextRequire && !authCtx.rawUser) {
+          throw Object.assign(new Error('Sign in with your Google account before enabling the login gate'), { statusCode: 400 });
+        }
+        const rawAllowed = Array.isArray(body?.allowedEmails)
+          ? body.allowedEmails
+          : String(body?.allowedEmails || '').split(/[\s,;]+/);
+        const emailSet = new Set(
+          rawAllowed.map(e => String(e || '').trim().toLowerCase()).filter(e => e.includes('@'))
+        );
+        if (nextRequire && authCtx.rawUser?.email) {
+          emailSet.add(authCtx.rawUser.email.toLowerCase());
+        }
+        persistedState.settings.googleAuth = {
+          requireSignIn: nextRequire,
+          allowedEmails: [...emailSet]
+        };
+        await saveAndBroadcast('server-sync');
+        sendJson(res, 200, {
+          ok: true,
+          googleAuth: persistedState.settings.googleAuth,
+          revision,
+          state: persistedState
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/google/calendars') {
+        const accountId = urlObj.searchParams.get('accountId') || authCtx.user?.id || authStore.listPublicAccounts()[0]?.id;
+        if (!accountId) throw Object.assign(new Error('Connect a Google account first'), { statusCode: 400 });
+        const calendars = await googleClient.listCalendars(accountId);
+        sendJson(res, 200, { ok: true, accountId, calendars });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/google/calendars/connect') {
+        const body = await readJsonBody(req, 32 * 1024);
+        const accountId = body?.accountId || authCtx.user?.id || authStore.listPublicAccounts()[0]?.id;
+        const calendarId = String(body?.calendarId || '').trim();
+        if (!accountId || !calendarId) {
+          throw Object.assign(new Error('accountId and calendarId are required'), { statusCode: 400 });
+        }
+        ensureStateObject();
+        const existing = persistedState.googleCalendarLinks.find(
+          l => l.accountId === accountId && l.calendarId === calendarId
+        );
+        const link = existing || {
+          id: 'gcal_' + randomUUID().slice(0, 8),
+          accountId,
+          calendarId,
+          calendarName: String(body?.calendarName || calendarId),
+          memberId: body?.memberId || persistedState.members?.[0]?.id || null,
+          accessRole: String(body?.accessRole || 'owner')
+        };
+        if (body?.calendarName) link.calendarName = String(body.calendarName);
+        if (body?.memberId !== undefined) link.memberId = body.memberId;
+        const result = await syncOneGoogleCalendarLink(link, { commit: true });
+        sendJson(res, 200, { ok: true, ...result, revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/google/calendars/sync') {
+        const body = await readJsonBody(req, 16 * 1024);
+        ensureStateObject();
+        if (body?.linkId) {
+          const link = persistedState.googleCalendarLinks.find(l => l.id === body.linkId);
+          if (!link) throw Object.assign(new Error('Linked Google calendar not found'), { statusCode: 404 });
+          const result = await syncOneGoogleCalendarLink(link, { commit: true });
+          sendJson(res, 200, { ok: true, ...result, revision, state: persistedState });
+          return;
+        }
+        const results = await syncAllGoogleCalendarLinks();
+        sendJson(res, 200, { ok: true, results, revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'DELETE' && pathname.startsWith('/api/google/calendars/')) {
+        const linkId = decodeURIComponent(pathname.slice('/api/google/calendars/'.length));
+        ensureStateObject();
+        persistedState.googleCalendarLinks = persistedState.googleCalendarLinks.filter(l => l.id !== linkId);
+        persistedState.events = persistedState.events.filter(ev => ev.googleLinkId !== linkId);
+        await saveAndBroadcast('server-sync');
+        sendJson(res, 200, { ok: true, revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/google/events') {
+        const body = await readJsonBody(req, 64 * 1024);
+        ensureStateObject();
+        const ev = body?.event;
+        if (!ev || typeof ev !== 'object' || !ev.title || !ev.date) {
+          throw Object.assign(new Error('Valid event payload with title and date is required'), { statusCode: 400 });
+        }
+        const linkId = body?.linkId || ev.googleLinkId;
+        const link = persistedState.googleCalendarLinks.find(l => l.id === linkId);
+        if (!link) throw Object.assign(new Error('Linked Google calendar not found'), { statusCode: 404 });
+
+        const tz = normalizeTimeZone(persistedState.settings.timeZone || 'America/Los_Angeles');
+        const up = await googleClient.upsertCalendarEvent(link.accountId, link.calendarId, ev, { timeZone: tz });
+        const savedEvent = {
+          ...ev,
+          id: ev.id || ('ev_' + randomUUID().slice(0, 8)),
+          source: 'google',
+          googleAccountId: link.accountId,
+          googleCalendarId: link.calendarId,
+          googleLinkId: link.id,
+          googleEventId: up.googleEventId
+        };
+        const idx = persistedState.events.findIndex(x => x.id === savedEvent.id);
+        if (idx >= 0) persistedState.events[idx] = savedEvent;
+        else persistedState.events.push(savedEvent);
+        link.eventCount = persistedState.events.filter(x => x.googleLinkId === link.id).length;
+        await saveAndBroadcast('server-sync');
+        sendJson(res, 200, { ok: true, event: savedEvent, revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'DELETE' && pathname.startsWith('/api/google/events/')) {
+        const eventId = decodeURIComponent(pathname.slice('/api/google/events/'.length));
+        ensureStateObject();
+        const ev = persistedState.events.find(x => x.id === eventId);
+        if (ev?.googleAccountId && ev?.googleCalendarId && ev?.googleEventId) {
+          await googleClient.deleteCalendarEvent(ev.googleAccountId, ev.googleCalendarId, ev.googleEventId);
+        }
+        persistedState.events = persistedState.events.filter(x => x.id !== eventId);
+        if (ev?.googleLinkId) {
+          const link = persistedState.googleCalendarLinks.find(l => l.id === ev.googleLinkId);
+          if (link) link.eventCount = persistedState.events.filter(x => x.googleLinkId === link.id).length;
+        }
+        await saveAndBroadcast('server-sync');
+        sendJson(res, 200, { ok: true, revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/google/tasklists') {
+        const accountId = urlObj.searchParams.get('accountId') || authCtx.user?.id || authStore.listPublicAccounts()[0]?.id;
+        if (!accountId) throw Object.assign(new Error('Connect a Google account first'), { statusCode: 400 });
+        const taskLists = await googleClient.listTaskLists(accountId);
+        sendJson(res, 200, { ok: true, accountId, taskLists });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/google/tasks/connect') {
+        const body = await readJsonBody(req, 32 * 1024);
+        const accountId = body?.accountId || authCtx.user?.id || authStore.listPublicAccounts()[0]?.id;
+        const taskListId = String(body?.taskListId || '').trim();
+        if (!accountId || !taskListId) {
+          throw Object.assign(new Error('accountId and taskListId are required'), { statusCode: 400 });
+        }
+        ensureStateObject();
+        let localListId = String(body?.localListId || '').trim();
+        if (!localListId) {
+          const title = String(body?.taskListTitle || 'Google Tasks').trim();
+          const newList = {
+            id: 'lst_gt_' + randomUUID().slice(0, 8),
+            name: title,
+            isGrocery: /grocer|shop/i.test(title),
+            items: []
+          };
+          persistedState.lists.push(newList);
+          localListId = newList.id;
+        }
+        const existing = persistedState.googleTaskLinks.find(
+          l => l.accountId === accountId && l.taskListId === taskListId
+        );
+        const link = existing || {
+          id: 'gtask_' + randomUUID().slice(0, 8),
+          accountId,
+          taskListId,
+          taskListTitle: String(body?.taskListTitle || 'Google Tasks'),
+          localListId
+        };
+        if (body?.localListId) link.localListId = localListId;
+        if (body?.taskListTitle) link.taskListTitle = String(body.taskListTitle);
+        const result = await syncOneGoogleTaskLink(link, { commit: true });
+        sendJson(res, 200, { ok: true, ...result, revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/google/tasks/sync') {
+        const body = await readJsonBody(req, 16 * 1024);
+        ensureStateObject();
+        const link = body?.linkId
+          ? persistedState.googleTaskLinks.find(l => l.id === body.linkId)
+          : persistedState.googleTaskLinks[0];
+        if (!link) throw Object.assign(new Error('Linked Google Task list not found'), { statusCode: 404 });
+        const result = await syncOneGoogleTaskLink(link, { commit: true });
+        sendJson(res, 200, { ok: true, ...result, revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'DELETE' && pathname.startsWith('/api/google/tasks/') && pathname !== '/api/google/tasks/item') {
+        const linkId = decodeURIComponent(pathname.slice('/api/google/tasks/'.length));
+        ensureStateObject();
+        persistedState.googleTaskLinks = persistedState.googleTaskLinks.filter(l => l.id !== linkId);
+        for (const lst of persistedState.lists) {
+          if (lst.googleTaskLinkId === linkId) delete lst.googleTaskLinkId;
+        }
+        await saveAndBroadcast('server-sync');
+        sendJson(res, 200, { ok: true, revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/google/tasks/item') {
+        const body = await readJsonBody(req, 32 * 1024);
+        ensureStateObject();
+        const listId = String(body?.listId || '');
+        const lst = persistedState.lists.find(l => l.id === listId);
+        if (!lst) throw Object.assign(new Error('Target list not found'), { statusCode: 404 });
+        if (!Array.isArray(lst.items)) lst.items = [];
+        const link = persistedState.googleTaskLinks.find(l => l.id === lst.googleTaskLinkId || l.localListId === listId);
+        let item = body?.itemId ? lst.items.find(i => i.id === body.itemId) : null;
+
+        if (item) {
+          if (body.text !== undefined) item.text = String(body.text).trim();
+          if (body.note !== undefined) item.note = String(body.note);
+          if (body.checked !== undefined) item.checked = Boolean(body.checked);
+          if (body.aisle !== undefined) item.aisle = String(body.aisle);
+          if (link) {
+            if (item.googleTaskId) {
+              await googleClient.updateTask(link.accountId, link.taskListId, item.googleTaskId, {
+                title: item.text,
+                notes: item.note || '',
+                checked: Boolean(item.checked)
+              });
+            } else {
+              const created = await googleClient.createTask(link.accountId, link.taskListId, {
+                title: item.text,
+                notes: item.note || '',
+                checked: Boolean(item.checked)
+              });
+              item.googleTaskId = created.id;
+            }
+          }
+        } else {
+          const text = String(body?.text || '').trim();
+          if (!text) throw Object.assign(new Error('Item text is required'), { statusCode: 400 });
+          const checked = Boolean(body?.checked);
+          const note = String(body?.note || '');
+          let googleTaskId = '';
+          if (link) {
+            const created = await googleClient.createTask(link.accountId, link.taskListId, {
+              title: text,
+              notes: note,
+              checked
+            });
+            googleTaskId = created.id;
+          }
+          item = {
+            id: 'li_' + randomUUID().slice(0, 8),
+            text,
+            aisle: body?.aisle || (lst.isGrocery ? guessAisleServer(text) : 'Other'),
+            checked,
+            note,
+            ...(googleTaskId ? { googleTaskId } : {})
+          };
+          lst.items.unshift(item);
+        }
+        if (link) link.itemCount = lst.items.length;
+        await saveAndBroadcast('server-sync');
+        sendJson(res, 200, { ok: true, item, revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'DELETE' && pathname === '/api/google/tasks/item') {
+        const body = await readJsonBody(req, 16 * 1024);
+        ensureStateObject();
+        const listId = String(body?.listId || '');
+        const itemId = String(body?.itemId || '');
+        const lst = persistedState.lists.find(l => l.id === listId);
+        if (!lst) throw Object.assign(new Error('Target list not found'), { statusCode: 404 });
+        const item = (lst.items || []).find(i => i.id === itemId);
+        const link = persistedState.googleTaskLinks.find(l => l.id === lst.googleTaskLinkId || l.localListId === listId);
+        if (item?.googleTaskId && link) {
+          await googleClient.deleteTask(link.accountId, link.taskListId, item.googleTaskId);
+        }
+        lst.items = (lst.items || []).filter(i => i.id !== itemId);
+        if (link) link.itemCount = lst.items.length;
+        await saveAndBroadcast('server-sync');
+        sendJson(res, 200, { ok: true, revision, state: persistedState });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/google/photos/session') {
+        const body = await readJsonBody(req, 16 * 1024);
+        const accountId = body?.accountId || authCtx.user?.id || authStore.listPublicAccounts()[0]?.id;
+        if (!accountId) throw Object.assign(new Error('Connect a Google account first'), { statusCode: 400 });
+        const session = await googleClient.createPhotoPickerSession(accountId);
+        sendJson(res, 200, { ok: true, accountId, session });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/google/photos/import') {
+        const body = await readJsonBody(req, 16 * 1024);
+        const accountId = body?.accountId || authCtx.user?.id || authStore.listPublicAccounts()[0]?.id;
+        const sessionId = String(body?.sessionId || '').trim();
+        if (!accountId || !sessionId) {
+          throw Object.assign(new Error('accountId and sessionId are required'), { statusCode: 400 });
+        }
+        const sess = await googleClient.getPhotoPickerSession(accountId, sessionId);
+        if (!sess.mediaItemsSet) {
+          sendJson(res, 200, { ok: true, ready: false });
+          return;
+        }
+        const items = await googleClient.listPickedMediaItems(accountId, sessionId);
+        ensureStateObject();
+        const extMap = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/webp': 'webp' };
+        const added = [];
+        for (const item of items) {
+          const dl = await googleClient.downloadPickedPhoto(accountId, item.baseUrl);
+          const mimeLow = String(dl.contentType || item.mimeType || 'image/jpeg').split(';')[0].trim().toLowerCase();
+          const ext = extMap[mimeLow] || 'jpg';
+          const photoUuid = randomUUID();
+          const fileName = `${photoUuid}.${ext}`;
+          await fs.writeFile(path.join(photosDir, fileName), dl.buffer);
+          const photoRecord = {
+            id: 'ph_' + randomUUID().slice(0, 8),
+            caption: String(item.filename || 'Google Photo').replace(/\.[^.]+$/, ''),
+            url: `/api/photos/${fileName}`
+          };
+          persistedState.photos.unshift(photoRecord);
+          added.push(photoRecord);
+        }
+        await googleClient.deletePhotoPickerSession(accountId, sessionId);
+        await saveAndBroadcast('server-sync');
+        sendJson(res, 200, {
+          ok: true,
+          ready: true,
+          importedCount: added.length,
+          photos: added,
+          revision,
+          state: persistedState
+        });
         return;
       }
 
