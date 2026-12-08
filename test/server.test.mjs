@@ -32,6 +32,7 @@ test('serves index.html with injected theme.css and API base', async () => {
     assert.equal(res.status, 200);
     const html = await res.text();
     assert.match(html, /href="\/theme\.css"/);
+    assert.match(html, /href="\/apple-touch-icon\.png\?v=3"/);
     assert.match(html, /window\.__RHTHM_API_BASE__="\/api"/);
     assert.match(html, /<title>RHTHM<\/title>/);
     assert.doesNotMatch(html, /hearth|family hub/i);
@@ -40,6 +41,20 @@ test('serves index.html with injected theme.css and API base', async () => {
     assert.equal(cssRes.status, 200);
     const css = await cssRes.text();
     assert.match(css, /--background:/);
+
+    const mfRes = await fetch(`${ctx.baseUrl}/manifest.json`);
+    assert.equal(mfRes.status, 200);
+    const mf = await mfRes.json();
+    assert.ok(mf.icons.some(ic => ic.src === '/icon-192.png?v=3'));
+    assert.ok(mf.icons.some(ic => ic.src === '/icon-512.png?v=3'));
+
+    for (const iconPath of ['/favicon.png', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/logo-1024.png']) {
+      const iRes = await fetch(`${ctx.baseUrl}${iconPath}`);
+      assert.equal(iRes.status, 200, `${iconPath} status`);
+      assert.equal(iRes.headers.get('content-type'), 'image/png', `${iconPath} content-type`);
+      const buf = Buffer.from(await iRes.arrayBuffer());
+      assert.ok(buf.length > 1000 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47, `${iconPath} valid PNG`);
+    }
   } finally {
     await ctx.close();
   }

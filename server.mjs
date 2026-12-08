@@ -683,7 +683,7 @@ export async function createServer({
 
       if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
         let html = await fs.readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
-        const injection = `<link rel="stylesheet" href="/theme.css" />\n  <link rel="manifest" href="/manifest.json" />\n  <script>window.__RHTHM_API_BASE__="/api";</script>\n</head>`;
+        const injection = `<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png?v=3" />\n  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3" />\n  <meta name="apple-mobile-web-app-capable" content="yes" />\n  <meta name="apple-mobile-web-app-title" content="RHTHM" />\n  <link rel="stylesheet" href="/theme.css" />\n  <link rel="manifest" href="/manifest.json" />\n  <script>window.__RHTHM_API_BASE__="/api";</script>\n</head>`;
         html = html.replace('</head>', injection);
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
         res.end(html);
@@ -701,6 +701,14 @@ export async function createServer({
         const mf = await fs.readFile(path.join(PUBLIC_DIR, 'manifest.json'), 'utf8');
         res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8' });
         res.end(mf);
+        return;
+      }
+
+      const staticPngs = ['/favicon.png', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/logo-1024.png'];
+      if (req.method === 'GET' && staticPngs.includes(pathname)) {
+        const png = await fs.readFile(path.join(PUBLIC_DIR, pathname.slice(1)));
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+        res.end(png);
         return;
       }
 
