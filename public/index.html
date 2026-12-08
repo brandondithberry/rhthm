@@ -145,6 +145,74 @@
       'Household': ['aluminum foil','bag','bags','bleach','cleaner','detergent','dish soap','foil','napkin','paper towel','soap','sponge','tissue','toilet paper','trash bag','ziploc','toothpaste','shampoo']
     };
 
+    const RECIPE_CATEGORIES = [
+      'Chicken & Poultry',
+      'Beef & Pork',
+      'Seafood',
+      'Pasta & Italian',
+      'Mexican & Tex-Mex',
+      'Asian & Stir-Fry',
+      'Soups, Stews & Chili',
+      'Vegetarian & Grain Bowls'
+    ];
+
+    function getRecipeCategory(recipe) {
+      const existing = String(recipe?.category || '').trim();
+      if (existing && RECIPE_CATEGORIES.includes(existing)) return existing;
+      if (existing && existing !== 'Other') return existing;
+      const text = [
+        recipe?.title || '',
+        ...(Array.isArray(recipe?.tags) ? recipe.tags : []),
+        ...(Array.isArray(recipe?.ingredients) ? recipe.ingredients.map(i => i?.name || '') : [])
+      ].join(' ').toLowerCase();
+      if (/\b(soup|stew|chili|chowder|bisque|zuppa)\b/.test(text)) return 'Soups, Stews & Chili';
+      if (/\b(taco|enchilada|fajita|burrito|quesadilla|carnitas|salsa verde|tex-mex)\b/.test(text)) return 'Mexican & Tex-Mex';
+      if (/\b(teriyaki|stir-fry|stir fry|korean|fried rice|orange chicken|thai|curry|ramen|lo mein|noodle|sriracha|tofu)\b/.test(text)) return 'Asian & Stir-Fry';
+      if (/\b(salmon|shrimp|cod|fish|tilapia|tuna|mahi|halibut|scampi|crab|seafood)\b/.test(text)) return 'Seafood';
+      if (/\b(pasta|spaghetti|ziti|lasagna|tortellini|alfredo|gnocchi|marinara|parmesan|pesto|pizza|italian|fettuccine|penne|orzo)\b/.test(text)) return 'Pasta & Italian';
+      if (/\b(falafel|chickpea|quinoa|lentil|caprese|vegetarian|veggie|tofu)\b/.test(text) && !/\b(chicken|beef|pork|steak|sausage|turkey|salmon|shrimp)\b/.test(text)) {
+        return 'Vegetarian & Grain Bowls';
+      }
+      if (/\b(steak|beef|pork|roast|meatloaf|burger|brisket|sausage|carnitas|shepherd)\b/.test(text)) return 'Beef & Pork';
+      if (/\b(chicken|turkey|poultry|souvlaki)\b/.test(text)) return 'Chicken & Poultry';
+      return 'Other';
+    }
+
+    async function loadRecipeCatalogFromServer() {
+      if (!API_BASE) {
+        showToast('Connect to server to load dinner catalog', 'error');
+        return;
+      }
+      try {
+        const res = await fetch(`${API_BASE}/recipes/catalog/import`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        if (res.status === 401) {
+          await fetchAuthStatus();
+          render();
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Could not load dinner catalog');
+        if (data.state) {
+          state = normalizeState(data.state);
+          ui.serverRevision = data.revision || ui.serverRevision;
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+        }
+        render();
+        showToast(
+          data.addedCount > 0
+            ? `Loaded ${data.addedCount} high-rated dinner recipes`
+            : 'All curated dinner recipes are already in your Recipe Box',
+          'success'
+        );
+      } catch (err) {
+        showToast(err.message || 'Could not load dinner catalog', 'error');
+      }
+    }
+
     const REWARD_ICONS = ['gift', 'film', 'gamepad', 'moon', 'award', 'utensils', 'star'];
 
     function icon(name, cls = 'w-4 h-4') {
@@ -376,6 +444,7 @@
       mealsSubTab: 'plan',
       mealsMode: 'dinners',
       mealWeekStart: getStartOfWeek(toLocalISODate(new Date()), state.settings.firstDay),
+      recipeCategory: 'All',
       recipeSearch: '',
       recipeTag: 'All',
       choreRoutine: 'all',
@@ -1547,6 +1616,8 @@
       const key = `${dateIso}_${slot}`;
       const existing = state.mealPlans[key] || null;
       const slotLabel = slot.charAt(0).toUpperCase() + slot.slice(1);
+      const catsInBox = [...RECIPE_CATEGORIES, 'Other'].filter(c => state.recipes.some(r => getRecipeCategory(r) === c));
+      state.recipes.forEach(r => { const c = getRecipeCategory(r); if (!catsInBox.includes(c)) catsInBox.push(c); });
       openModal({
         title: `Plan ${slotLabel} · ${formatShortDate(dateIso)}`,
         body: `
@@ -1555,7 +1626,15 @@
               <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Recipe Box</label>
               <select id="ms-recipe" class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm">
                 <option value="">Custom Meal / Takeout / Leftovers</option>
-                ${state.recipes.map(r => `<option value="${esc(r.id)}" ${existing?.recipeId === r.id ? 'selected' : ''}>${esc(r.title)} (${esc(r.prepTime)} + ${esc(r.cookTime)})</option>`).join('')}
+                ${catsInBox.map(cat => `
+                  <optgroup label="${esc(cat)}">
+                    ${state.recipes
+                      .filter(r => getRecipeCategory(r) === cat)
+                      .sort((a, b) => (Number(b.rating || 0) - Number(a.rating || 0)) || String(a.title).localeCompare(String(b.title)))
+                      .map(r => `<option value="${esc(r.id)}" ${existing?.recipeId === r.id ? 'selected' : ''}>${esc(r.title)} (${r.rating ? '★ ' + Number(r.rating).toFixed(1) + ' · ' : ''}${esc(r.prepTime)} + ${esc(r.cookTime)})</option>`)
+                      .join('')}
+                  </optgroup>
+                `).join('')}
               </select>
             </div>
             <div id="ms-custom-wrap" class="${existing?.recipeId ? 'hidden' : ''}">
@@ -1613,12 +1692,15 @@
     function openCookModeModal(recipeId) {
       const rec = state.recipes.find(r => r.id === recipeId);
       if (!rec) return;
+      const cat = getRecipeCategory(rec);
       openModal({
         title: rec.title,
         maxWidth: 'max-w-2xl',
         body: `
           <div class="space-y-5">
             <div class="flex flex-wrap items-center gap-2 text-xs">
+              ${rec.rating ? `<span class="px-2.5 py-1 rounded-full h-warning-soft border font-semibold tabular-nums">★ ${Number(rec.rating).toFixed(1)}</span>` : ''}
+              <span class="px-2.5 py-1 rounded-full border border-[var(--h-border-strong)] bg-[var(--h-surface)] font-medium">${esc(cat)}</span>
               <span class="px-2.5 py-1 rounded-full h-chip-soft">Prep <strong>${esc(rec.prepTime)}</strong></span>
               <span class="px-2.5 py-1 rounded-full h-chip-soft">Cook <strong>${esc(rec.cookTime)}</strong></span>
               <span class="px-2.5 py-1 rounded-full h-chip-soft">Serves <strong>${esc(rec.servings)}</strong></span>
@@ -1654,12 +1736,24 @@
                 </ol>
               </div>
             </div>
+
+            <div class="flex items-center justify-between pt-3 border-t border-[var(--h-border)]">
+              <button type="button" id="cook-del-recipe" class="px-3 py-1.5 rounded-xl text-xs font-medium h-error-soft border">Delete Recipe</button>
+              <button type="button" data-close-modal class="px-4 py-1.5 rounded-xl border border-[var(--h-border-strong)] text-xs font-medium hover:bg-[var(--h-subtle)]">Done</button>
+            </div>
           </div>
         `,
         onMount: () => {
           document.getElementById('cook-send-grocery')?.addEventListener('click', () => {
             closeModal();
             openSendToGroceriesModal([rec]);
+          });
+          document.getElementById('cook-del-recipe')?.addEventListener('click', () => {
+            state.recipes = state.recipes.filter(x => x.id !== rec.id);
+            commitState();
+            closeModal();
+            render();
+            showToast('Recipe removed');
           });
         }
       });
@@ -1747,6 +1841,13 @@
     }
 
     function openAutoPlanModal() {
+      const catCounts = new Map();
+      state.recipes.forEach(r => {
+        const c = getRecipeCategory(r);
+        catCounts.set(c, (catCounts.get(c) || 0) + 1);
+      });
+      const availCats = [...RECIPE_CATEGORIES, 'Other'].filter(c => catCounts.has(c));
+
       openModal({
         title: 'Auto-Plan Dinners for Week',
         maxWidth: 'max-w-md',
@@ -1758,10 +1859,20 @@
             <div>
               <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Week Focus</label>
               <select id="ap-vibe" class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm">
-                <option value="all">Balanced Family Mix</option>
+                <option value="all">Balanced Family Mix (All Categories)</option>
                 <option value="Quick">Quick Weeknights (<= 30m)</option>
                 <option value="Kid-Friendly">Kid Favorites</option>
+                <option value="One-Pot">One-Pot Meals</option>
+                <option value="Sheet Pan">Sheet-Pan Dinners</option>
+                <option value="Slow Cooker">Slow Cooker</option>
+                <option value="Healthy">Healthy & Fresh</option>
+                <option value="Comfort Food">Comfort Food</option>
                 <option value="Vegetarian">Vegetarian Focus</option>
+                ${availCats.length ? `
+                  <optgroup label="By Category">
+                    ${availCats.map(c => `<option value="cat:${esc(c)}">${esc(c)} (${catCounts.get(c)})</option>`).join('')}
+                  </optgroup>
+                ` : ''}
               </select>
             </div>
             <label class="inline-flex items-center gap-2 text-sm cursor-pointer">
@@ -1779,9 +1890,44 @@
             e.preventDefault();
             const vibe = document.getElementById('ap-vibe').value;
             const overwrite = document.getElementById('ap-overwrite').checked;
-            let pool = vibe === 'all' ? [...state.recipes] : state.recipes.filter(r => (r.tags || []).includes(vibe));
+            let pool = [];
+            if (vibe === 'all') {
+              pool = [...state.recipes];
+            } else if (vibe.startsWith('cat:')) {
+              const targetCat = vibe.slice(4);
+              pool = state.recipes.filter(r => getRecipeCategory(r) === targetCat);
+            } else {
+              pool = state.recipes.filter(r => (r.tags || []).includes(vibe));
+            }
             if (!pool.length) pool = [...state.recipes];
             if (!pool.length) { showToast('Add recipes first to auto-plan dinners', 'error'); return; }
+
+            // Sort highest-rated first, then build balanced mix across categories when vibe === 'all'
+            pool.sort((a, b) => (Number(b.rating || 0) - Number(a.rating || 0)));
+            let orderedPool = pool;
+            if (vibe === 'all') {
+              const buckets = new Map();
+              pool.forEach(r => {
+                const c = getRecipeCategory(r);
+                if (!buckets.has(c)) buckets.set(c, []);
+                buckets.get(c).push(r);
+              });
+              const keys = [...RECIPE_CATEGORIES, 'Other'].filter(k => buckets.has(k));
+              for (const k of buckets.keys()) { if (!keys.includes(k)) keys.push(k); }
+              orderedPool = [];
+              let remaining = pool.length;
+              let idx = 0;
+              while (remaining > 0) {
+                for (const k of keys) {
+                  const arr = buckets.get(k);
+                  if (idx < arr.length) {
+                    orderedPool.push(arr[idx]);
+                    remaining--;
+                  }
+                }
+                idx++;
+              }
+            }
 
             const usedIds = new Set();
             if (!overwrite) {
@@ -1795,8 +1941,8 @@
             for (let i = 0; i < 7; i++) {
               const k = `${addDays(ui.mealWeekStart, i)}_dinner`;
               if (!overwrite && state.mealPlans[k]) continue;
-              const avail = pool.filter(r => !usedIds.has(r.id));
-              const pick = (avail.length ? avail : pool)[filled % (avail.length ? avail.length : pool.length)];
+              const avail = orderedPool.filter(r => !usedIds.has(r.id));
+              const pick = (avail.length ? avail : orderedPool)[filled % (avail.length ? avail.length : orderedPool.length)];
               if (!pick) continue;
               usedIds.add(pick.id);
               state.mealPlans[k] = {
@@ -1826,18 +1972,31 @@
               <input id="rec-title" required placeholder="e.g. Baked Ziti"
                 class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
             </div>
-            <div class="grid grid-cols-3 gap-3">
-              <div>
-                <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Prep</label>
-                <input id="rec-prep" value="15m" class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div class="col-span-2">
+                <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Category</label>
+                <select id="rec-category" class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm">
+                  ${[...RECIPE_CATEGORIES, 'Other'].map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}
+                </select>
               </div>
               <div>
-                <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Cook</label>
-                <input id="rec-cook" value="25m" class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
+                <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Rating</label>
+                <input id="rec-rating" type="number" step="0.1" min="1" max="5" value="5.0"
+                  class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm tabular-nums" />
               </div>
               <div>
                 <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Servings</label>
-                <input id="rec-serv" type="number" min="1" value="4" class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
+                <input id="rec-serv" type="number" min="1" value="6" class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm tabular-nums" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Prep Time</label>
+                <input id="rec-prep" value="15m" class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Cook Time</label>
+                <input id="rec-cook" value="25m" class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
               </div>
             </div>
             <div>
@@ -1865,12 +2024,16 @@
             e.preventDefault();
             const ingLines = document.getElementById('rec-ings').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
             const stepLines = document.getElementById('rec-steps').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+            const rawRating = Number(document.getElementById('rec-rating').value);
+            const rating = Number.isFinite(rawRating) && rawRating >= 1 && rawRating <= 5 ? Math.round(rawRating * 10) / 10 : 5.0;
             state.recipes.unshift({
               id: uid('rec'),
               title: document.getElementById('rec-title').value.trim(),
+              category: document.getElementById('rec-category').value || 'Other',
+              rating,
               prepTime: document.getElementById('rec-prep').value.trim() || '15m',
               cookTime: document.getElementById('rec-cook').value.trim() || '20m',
-              servings: Number(document.getElementById('rec-serv').value) || 4,
+              servings: Number(document.getElementById('rec-serv').value) || 6,
               tags: document.getElementById('rec-tags').value.split(',').map(s => s.trim()).filter(Boolean),
               ingredients: ingLines.map(line => ({ name: line, qty: '', aisle: guessAisle(line) })),
               steps: stepLines.length ? stepLines : ['Prepare and cook ingredients until done.']
@@ -4429,7 +4592,50 @@
     // -------------------------------------------------------------------------
     function renderMealsTab() {
       const days = Array.from({ length: 7 }, (_, i) => addDays(ui.mealWeekStart, i));
-      const allTags = ['All', ...new Set(state.recipes.flatMap(r => r.tags || []))];
+
+      const catCounts = new Map();
+      state.recipes.forEach(r => {
+        const c = getRecipeCategory(r);
+        catCounts.set(c, (catCounts.get(c) || 0) + 1);
+      });
+      const orderedCats = [];
+      [...RECIPE_CATEGORIES, 'Other'].forEach(c => {
+        if (catCounts.has(c)) orderedCats.push(c);
+      });
+      for (const c of catCounts.keys()) {
+        if (!orderedCats.includes(c)) orderedCats.push(c);
+      }
+
+      const activeCategory = (ui.recipeCategory === 'All' || catCounts.has(ui.recipeCategory)) ? ui.recipeCategory : 'All';
+      const catScoped = activeCategory === 'All'
+        ? state.recipes
+        : state.recipes.filter(r => getRecipeCategory(r) === activeCategory);
+      const allTags = ['All', ...new Set(catScoped.flatMap(r => r.tags || []))];
+      const activeTag = allTags.includes(ui.recipeTag) ? ui.recipeTag : 'All';
+
+      const renderRecipeCard = (r, showCategoryPill = false) => `
+        <div class="bg-[var(--h-surface)] border border-[var(--h-border)] rounded-2xl p-4 flex flex-col justify-between space-y-3">
+          <div class="space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <h3 class="text-base font-semibold tracking-[-0.015em] leading-snug">${esc(r.title)}</h3>
+              <div class="flex flex-col items-end gap-1 shrink-0">
+                ${r.rating ? `<span class="px-2 py-0.5 rounded-full h-warning-soft border text-xs font-semibold tabular-nums">★ ${Number(r.rating).toFixed(1)}</span>` : ''}
+                <span class="text-xs text-[var(--h-muted)] tabular-nums">${esc(r.prepTime)} + ${esc(r.cookTime)}</span>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${showCategoryPill ? `<span class="px-2 py-0.5 rounded-full border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-[var(--h-ink)] text-xs font-medium">${esc(getRecipeCategory(r))}</span>` : ''}
+              ${(r.tags || []).map(t => `<span class="px-2 py-0.5 rounded-full h-chip-soft text-xs">${esc(t)}</span>`).join('')}
+            </div>
+            <p class="text-xs text-[var(--h-muted)]">${r.ingredients.length} ingredients · Serves ${r.servings}</p>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-3 border-t border-[var(--h-border)]">
+            <button type="button" data-cook-mode="${esc(r.id)}" class="px-3 py-1.5 rounded-lg h-accent-soft border text-xs font-medium">Cook Mode</button>
+            <button type="button" data-schedule-recipe="${esc(r.id)}" class="px-3 py-1.5 rounded-lg border border-[var(--h-border)] text-xs font-medium hover:bg-[var(--h-subtle)]">Schedule</button>
+            <button type="button" data-send-recipe="${esc(r.id)}" class="px-3 py-1.5 rounded-lg border border-[var(--h-border)] text-xs font-medium hover:bg-[var(--h-subtle)]">+ Groceries</button>
+          </div>
+        </div>
+      `;
 
       return `
         <div class="space-y-4">
@@ -4448,6 +4654,11 @@
                   ${icon('cart', 'w-3.5 h-3.5')} Send to Groceries
                 </button>
               ` : `
+                ${API_BASE && state.recipes.length < 15 ? `
+                  <button type="button" data-action="load-recipe-catalog" class="px-3 py-1.5 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--h-subtle)]">
+                    ${icon('sparkles', 'w-3.5 h-3.5')} Load Dinners
+                  </button>
+                ` : ''}
                 <button type="button" data-action="add-recipe" class="px-3.5 py-1.5 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center gap-1.5">
                   ${icon('plus', 'w-3.5 h-3.5')} Add Recipe
                 </button>
@@ -4529,49 +4740,89 @@
             </div>
           ` : `
             <div class="space-y-4">
+              ${orderedCats.length > 0 ? `
+                <div class="flex flex-wrap gap-1.5">
+                  <button type="button" data-recipe-cat="All" class="px-3 py-1.5 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 ${activeCategory === 'All' ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)] border-transparent' : 'bg-[var(--h-surface)] border-[var(--h-border)] text-[var(--h-ink)] hover:bg-[var(--h-subtle)]'}">
+                    <span>All Categories</span>
+                    <span class="tabular-nums opacity-75">${state.recipes.length}</span>
+                  </button>
+                  ${orderedCats.map(cat => `
+                    <button type="button" data-recipe-cat="${esc(cat)}" class="px-3 py-1.5 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 ${activeCategory === cat ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)] border-transparent' : 'bg-[var(--h-surface)] border-[var(--h-border)] text-[var(--h-muted)] hover:text-[var(--h-ink)] hover:bg-[var(--h-subtle)]'}">
+                      <span>${esc(cat)}</span>
+                      <span class="tabular-nums opacity-75">${catCounts.get(cat)}</span>
+                    </button>
+                  `).join('')}
+                </div>
+              ` : ''}
+
               <div class="flex flex-wrap items-center gap-2">
-                <input id="recipe-search" value="${esc(ui.recipeSearch)}" placeholder="Search recipes..."
-                  class="px-3.5 py-2 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-sm w-full sm:w-64" />
+                <input id="recipe-search" value="${esc(ui.recipeSearch)}" placeholder="Search recipes, ingredients, or style..."
+                  class="px-3.5 py-2 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-sm w-full sm:w-72" />
                 <div class="flex flex-wrap gap-1.5">
                   ${allTags.map(t => `
-                    <button type="button" data-recipe-tag="${esc(t)}" class="px-3 py-1.5 rounded-full border text-xs font-medium ${ui.recipeTag === t ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)] border-transparent' : 'bg-[var(--h-surface)] border-[var(--h-border)] text-[var(--h-muted)]'}">${esc(t)}</button>
+                    <button type="button" data-recipe-tag="${esc(t)}" class="px-2.5 py-1 rounded-full border text-xs font-medium ${activeTag === t ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)] border-transparent' : 'bg-[var(--h-surface)] border-[var(--h-border)] text-[var(--h-muted)]'}">${esc(t)}</button>
                   `).join('')}
                 </div>
               </div>
 
               ${(() => {
-                const filteredRecipes = state.recipes
-                  .filter(r => ui.recipeTag === 'All' || (r.tags || []).includes(ui.recipeTag))
-                  .filter(r => !ui.recipeSearch || r.title.toLowerCase().includes(ui.recipeSearch.toLowerCase()));
+                const q = ui.recipeSearch.trim().toLowerCase();
+                const filteredRecipes = catScoped
+                  .filter(r => activeTag === 'All' || (r.tags || []).includes(activeTag))
+                  .filter(r => {
+                    if (!q) return true;
+                    const haystack = [
+                      r.title,
+                      getRecipeCategory(r),
+                      ...(r.tags || []),
+                      ...(r.ingredients || []).map(i => i.name)
+                    ].join(' ').toLowerCase();
+                    return haystack.includes(q);
+                  })
+                  .sort((a, b) => (Number(b.rating || 0) - Number(a.rating || 0)) || String(a.title).localeCompare(String(b.title)));
+
                 if (!filteredRecipes.length) {
                   return `
-                    <div class="rounded-2xl border border-[var(--h-border)] bg-[var(--h-surface)] p-10 text-center space-y-2.5">
+                    <div class="rounded-2xl border border-[var(--h-border)] bg-[var(--h-surface)] p-10 text-center space-y-3">
                       <p class="text-sm font-semibold">${state.recipes.length ? 'No matching recipes' : 'No recipes yet'}</p>
-                      <p class="text-xs text-[var(--h-muted)]">${state.recipes.length ? 'Try clearing your search or selecting All tags.' : 'Click + Add Recipe to save your family\'s favorites.'}</p>
+                      <p class="text-xs text-[var(--h-muted)]">${state.recipes.length ? 'Try clearing your search, category, or style filter.' : 'Click + Add Recipe or load our curated collection of 60 high-rated family dinners.'}</p>
+                      ${state.recipes.length === 0 && API_BASE ? `
+                        <div class="pt-1">
+                          <button type="button" data-action="load-recipe-catalog" class="px-4 py-2 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center gap-1.5">
+                            ${icon('sparkles', 'w-3.5 h-3.5')} Load 60 High-Rated Dinners
+                          </button>
+                        </div>
+                      ` : ''}
                     </div>
                   `;
                 }
+
+                if (activeCategory === 'All') {
+                  return `
+                    <div class="space-y-6">
+                      ${orderedCats.map(cat => {
+                        const group = filteredRecipes.filter(r => getRecipeCategory(r) === cat);
+                        if (!group.length) return '';
+                        return `
+                          <section class="space-y-3">
+                            <div class="flex items-center gap-2.5">
+                              <h2 class="text-sm sm:text-base font-semibold tracking-[-0.02em]">${esc(cat)}</h2>
+                              <span class="px-2 py-0.5 rounded-full h-chip-soft text-xs font-medium tabular-nums">${group.length}</span>
+                              <div class="flex-1 h-px bg-[var(--h-border)]"></div>
+                            </div>
+                            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                              ${group.map(r => renderRecipeCard(r, false)).join('')}
+                            </div>
+                          </section>
+                        `;
+                      }).join('')}
+                    </div>
+                  `;
+                }
+
                 return `
                   <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    ${filteredRecipes.map(r => `
-                      <div class="bg-[var(--h-surface)] border border-[var(--h-border)] rounded-2xl p-4 flex flex-col justify-between space-y-3">
-                        <div class="space-y-2">
-                          <div class="flex items-start justify-between gap-2">
-                            <h3 class="text-base font-semibold tracking-[-0.015em] leading-snug">${esc(r.title)}</h3>
-                            <span class="text-xs text-[var(--h-muted)] shrink-0 tabular-nums">${esc(r.prepTime)} + ${esc(r.cookTime)}</span>
-                          </div>
-                          <div class="flex flex-wrap gap-1.5">
-                            ${(r.tags || []).map(t => `<span class="px-2 py-0.5 rounded-full h-chip-soft text-xs">${esc(t)}</span>`).join('')}
-                          </div>
-                          <p class="text-xs text-[var(--h-muted)]">${r.ingredients.length} ingredients · Serves ${r.servings}</p>
-                        </div>
-                        <div class="flex items-center justify-between gap-2 pt-3 border-t border-[var(--h-border)]">
-                          <button type="button" data-cook-mode="${esc(r.id)}" class="px-3 py-1.5 rounded-lg h-accent-soft border text-xs font-medium">Cook Mode</button>
-                          <button type="button" data-schedule-recipe="${esc(r.id)}" class="px-3 py-1.5 rounded-lg border border-[var(--h-border)] text-xs font-medium hover:bg-[var(--h-subtle)]">Schedule</button>
-                          <button type="button" data-send-recipe="${esc(r.id)}" class="px-3 py-1.5 rounded-lg border border-[var(--h-border)] text-xs font-medium hover:bg-[var(--h-subtle)]">+ Groceries</button>
-                        </div>
-                      </div>
-                    `).join('')}
+                    ${filteredRecipes.map(r => renderRecipeCard(r, false)).join('')}
                   </div>
                 `;
               })()}
@@ -5464,6 +5715,7 @@
             openSendToGroceriesModal(recs);
           }
           else if (act === 'add-recipe') openAddRecipeModal();
+          else if (act === 'load-recipe-catalog') loadRecipeCatalogFromServer();
           else if (act === 'add-chore') openChoreModal(null);
           else if (act === 'add-reward') openRewardModal(null);
           else if (act === 'bonus-stars') openBonusStarsModal();
@@ -5611,6 +5863,7 @@
         const inp = document.getElementById('recipe-search');
         if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
       });
+      document.querySelectorAll('[data-recipe-cat]').forEach(b => b.addEventListener('click', () => { ui.recipeCategory = b.dataset.recipeCat; ui.recipeTag = 'All'; render(); }));
       document.querySelectorAll('[data-recipe-tag]').forEach(b => b.addEventListener('click', () => { ui.recipeTag = b.dataset.recipeTag; render(); }));
 
       document.querySelectorAll('[data-chore-routine]').forEach(b => b.addEventListener('click', () => { ui.choreRoutine = b.dataset.choreRoutine; render(); }));

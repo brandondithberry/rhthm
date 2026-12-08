@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createServer } from '../server.mjs';
 import { parseICS } from '../ics.mjs';
 import { describeWeatherCode, formatLocationName, extractClientIP } from '../weather.mjs';
+import { RECIPE_CATEGORIES } from '../recipes.mjs';
 
 async function startTempServer(opts = {}) {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'rhthm-test-'));
@@ -860,6 +861,61 @@ test('Google Photos Picker creates session, waits when unset, and downloads pick
     const imgRes = await fetch(`${ctx.baseUrl}${impRes.photos[0].url}`);
     assert.equal(imgRes.status, 200);
     assert.equal(imgRes.headers.get('content-type'), 'image/png');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('Recipe catalog returns 60 high-rated categorized dinners and imports idempotently', async () => {
+  const VALID_AISLES = new Set(['Produce', 'Meat & Seafood', 'Dairy', 'Bakery', 'Pantry', 'Frozen', 'Household', 'Other']);
+  const ctx = await startTempServer();
+  try {
+    const catRes = await (await fetch(`${ctx.baseUrl}/api/recipes/catalog`)).json();
+    assert.equal(catRes.ok, true);
+    assert.equal(catRes.count, 60);
+    assert.equal(catRes.recipes.length, 60);
+    assert.deepEqual(catRes.categories, RECIPE_CATEGORIES);
+
+    const ids = new Set();
+    const titles = new Set();
+    const seenCategories = new Set();
+    for (const r of catRes.recipes) {
+      assert.ok(r.id && !ids.has(r.id), `Duplicate or missing recipe id: ${r.id}`);
+      assert.ok(r.title && !titles.has(r.title.toLowerCase()), `Duplicate or missing recipe title: ${r.title}`);
+      ids.add(r.id);
+      titles.add(r.title.toLowerCase());
+      assert.ok(RECIPE_CATEGORIES.includes(r.category), `Unexpected category: ${r.category}`);
+      seenCategories.add(r.category);
+      assert.ok(Number(r.rating) >= 4.8 && Number(r.rating) <= 5.0, `Expected high rating >= 4.8 for ${r.title}, got ${r.rating}`);
+      assert.ok(Array.isArray(r.ingredients) && r.ingredients.length >= 4, `Recipe missing ingredients: ${r.title}`);
+      assert.ok(Array.isArray(r.steps) && r.steps.length >= 3, `Recipe missing steps: ${r.title}`);
+      for (const ing of r.ingredients) {
+        assert.ok(ing.name && ing.qty, `Ingredient missing name/qty in ${r.title}`);
+        assert.ok(VALID_AISLES.has(ing.aisle), `Invalid aisle ${ing.aisle} in ${r.title}`);
+      }
+    }
+    assert.equal(seenCategories.size, RECIPE_CATEGORIES.length);
+
+    // Import into empty server state
+    const imp1 = await (await fetch(`${ctx.baseUrl}/api/recipes/catalog/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    })).json();
+    assert.equal(imp1.ok, true);
+    assert.equal(imp1.addedCount, 60);
+    assert.equal(imp1.totalCount, 60);
+    assert.equal(imp1.state.recipes.length, 60);
+
+    // Second import is idempotent
+    const imp2 = await (await fetch(`${ctx.baseUrl}/api/recipes/catalog/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    })).json();
+    assert.equal(imp2.ok, true);
+    assert.equal(imp2.addedCount, 0);
+    assert.equal(imp2.totalCount, 60);
   } finally {
     await ctx.close();
   }

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parseICS, buildICSFromState, normalizeTimeZone } from './ics.mjs';
 import { createWeatherClient, extractClientIP, formatWeatherSummary } from './weather.mjs';
 import { createGoogleAuthStore, createGoogleClient, createPkcePair, parseCookies } from './google.mjs';
+import { RECIPE_CATEGORIES, HIGH_RATED_DINNER_RECIPES } from './recipes.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -318,6 +319,7 @@ export async function createServer({
         },
         members: [],
         events: [],
+        recipes: [],
         lists: [],
         photos: [],
         icsSubscriptions: [],
@@ -326,6 +328,7 @@ export async function createServer({
       };
     }
     if (!Array.isArray(persistedState.events)) persistedState.events = [];
+    if (!Array.isArray(persistedState.recipes)) persistedState.recipes = [];
     if (!Array.isArray(persistedState.lists)) persistedState.lists = [];
     if (!Array.isArray(persistedState.photos)) persistedState.photos = [];
     if (!Array.isArray(persistedState.icsSubscriptions)) persistedState.icsSubscriptions = [];
@@ -731,6 +734,42 @@ export async function createServer({
         const clientId = String(req.headers['x-rhthm-client'] || '');
         await saveAndBroadcast(clientId);
         sendJson(res, 200, { ok: true, revision });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/recipes/catalog') {
+        sendJson(res, 200, {
+          ok: true,
+          categories: RECIPE_CATEGORIES,
+          count: HIGH_RATED_DINNER_RECIPES.length,
+          recipes: HIGH_RATED_DINNER_RECIPES
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/recipes/catalog/import') {
+        ensureStateObject();
+        const existingIds = new Set(persistedState.recipes.map(r => String(r?.id || '')));
+        const existingTitles = new Set(persistedState.recipes.map(r => String(r?.title || '').trim().toLowerCase()));
+        let addedCount = 0;
+        for (const rec of HIGH_RATED_DINNER_RECIPES) {
+          const titleKey = String(rec.title || '').trim().toLowerCase();
+          if (existingIds.has(rec.id) || (titleKey && existingTitles.has(titleKey))) continue;
+          persistedState.recipes.push(structuredClone(rec));
+          existingIds.add(rec.id);
+          if (titleKey) existingTitles.add(titleKey);
+          addedCount += 1;
+        }
+        if (addedCount > 0) {
+          await saveAndBroadcast('server-sync');
+        }
+        sendJson(res, 200, {
+          ok: true,
+          addedCount,
+          totalCount: persistedState.recipes.length,
+          revision,
+          state: persistedState
+        });
         return;
       }
 
