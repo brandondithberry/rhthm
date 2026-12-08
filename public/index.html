@@ -145,36 +145,6 @@
       'Household': ['aluminum foil','bag','bags','bleach','cleaner','detergent','dish soap','foil','napkin','paper towel','soap','sponge','tissue','toilet paper','trash bag','ziploc','toothpaste','shampoo']
     };
 
-    const DEMO_MAGIC_TEXTS = {
-      school: `Oakridge Elementary Weekly Update:
-- Dec 10 (Thu) 8:45 AM: Maya Winter Assembly at Oakridge Auditorium
-- Dec 11 (Fri) 5:00 PM - 7:30 PM: Family Holiday Book Fair in Library
-- Dec 14 (Mon) 3:15 PM: Leo Parent-Teacher Conference at Room 14
-- Dec 16 (Wed) 6:00 PM: All-School Choir Concert at Main Gym`,
-      soccer: `U10 Lightning Winter Schedule:
-- Every Tuesday 4:30 PM - 5:45 PM: Leo Team Practice at Pinecrest Field 3
-- Every Saturday 9:30 AM - 11:00 AM: Leo Match Day at Riverfront Complex
-- Dec 13 (Sun) 2:00 PM: Team Pizza Party at Mountain Mike's`,
-      recipe: `Crispy Garlic Parmesan Pasta
-Prep: 10 min | Cook: 20 min | Servings: 4
-Tags: Quick, Kid-Friendly, Vegetarian
-
-Ingredients:
-1 lb spaghetti pasta
-3 tbsp olive oil
-4 cloves garlic, minced
-1 cup heavy cream
-1 cup grated parmesan cheese
-2 cups baby spinach
-1/2 tsp salt and black pepper
-
-Steps:
-1. Boil salted water and cook pasta until al dente, reserving 1/2 cup pasta water.
-2. Warm olive oil in a skillet over medium heat and saute garlic for 1 minute until fragrant.
-3. Stir in cream and simmer 3 minutes, then whisk in parmesan and spinach until melted.
-4. Toss pasta with sauce and splash of pasta water until glossy; serve warm.`
-    };
-
     const REWARD_ICONS = ['gift', 'film', 'gamepad', 'moon', 'award', 'utensils', 'star'];
 
     function icon(name, cls = 'w-4 h-4') {
@@ -334,428 +304,14 @@ Steps:
     }
 
     // =========================================================================
-    // 3. PROCEDURAL CANVAS ART SCENES (FOR PHOTO FRAME)
+    // 3. EMPTY DEFAULT STATE
     // =========================================================================
-    function generateProceduralArt(kind) {
-      const canvas = document.createElement('canvas');
-      canvas.width = 1200;
-      canvas.height = 750;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return '';
-
-      if (kind === 'coast') {
-        const sky = ctx.createLinearGradient(0, 0, 0, 480);
-        sky.addColorStop(0, '#1e3a5f');
-        sky.addColorStop(0.55, '#d97757');
-        sky.addColorStop(1, '#f4b860');
-        ctx.fillStyle = sky;
-        ctx.fillRect(0, 0, 1200, 750);
-        ctx.fillStyle = 'rgba(255, 240, 200, 0.9)';
-        ctx.beginPath();
-        ctx.arc(820, 340, 68, 0, Math.PI * 2);
-        ctx.fill();
-        const sea = ctx.createLinearGradient(0, 430, 0, 750);
-        sea.addColorStop(0, '#2a5470');
-        sea.addColorStop(1, '#142a3a');
-        ctx.fillStyle = sea;
-        ctx.fillRect(0, 430, 1200, 320);
-        ctx.fillStyle = 'rgba(255, 210, 140, 0.35)';
-        for (let i = 0; i < 16; i++) {
-          const y = 450 + i * 18;
-          const w = 180 - i * 8;
-          ctx.fillRect(820 - w / 2 + Math.sin(i) * 14, y, w, 5);
-        }
-        ctx.fillStyle = '#1b262c';
-        ctx.beginPath();
-        ctx.moveTo(0, 460);
-        ctx.lineTo(260, 360);
-        ctx.lineTo(440, 445);
-        ctx.lineTo(0, 520);
-        ctx.closePath();
-        ctx.fill();
-      } else if (kind === 'birch') {
-        const bg = ctx.createLinearGradient(0, 0, 0, 750);
-        bg.addColorStop(0, '#3a5a40');
-        bg.addColorStop(0.5, '#a3b18a');
-        bg.addColorStop(1, '#dad7cd');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, 1200, 750);
-        const ground = ctx.createLinearGradient(0, 520, 0, 750);
-        ground.addColorStop(0, '#bc6c25');
-        ground.addColorStop(1, '#606c38');
-        ctx.fillStyle = ground;
-        ctx.fillRect(0, 520, 1200, 230);
-        const trees = [110, 260, 430, 610, 790, 960, 1090];
-        trees.forEach((x, idx) => {
-          const w = 26 + (idx % 3) * 12;
-          ctx.fillStyle = '#f4f1ea';
-          ctx.fillRect(x, 0, w, 620 + (idx % 2) * 50);
-          ctx.fillStyle = '#4a4e4d';
-          for (let y = 40; y < 580; y += 52) {
-            ctx.fillRect(x + (y % 7), y, w * 0.45, 4);
-          }
-        });
-        const leaves = ['#dda15e', '#e76f51', '#e9c46a', '#bc6c25'];
-        for (let i = 0; i < 95; i++) {
-          ctx.fillStyle = leaves[i % leaves.length];
-          ctx.globalAlpha = 0.78;
-          ctx.beginPath();
-          ctx.arc((i * 137) % 1200, (i * 89) % 440, 16 + (i % 18), 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-      } else if (kind === 'cabin') {
-        const sky = ctx.createLinearGradient(0, 0, 0, 500);
-        sky.addColorStop(0, '#223347');
-        sky.addColorStop(0.6, '#567189');
-        sky.addColorStop(1, '#cfd8dc');
-        ctx.fillStyle = sky;
-        ctx.fillRect(0, 0, 1200, 750);
-        const peaks = [
-          [[0, 520], [220, 230], [490, 520], '#3b5266'],
-          [[320, 520], [640, 180], [950, 520], '#4a647a'],
-          [[680, 520], [990, 240], [1200, 520], '#2e4254']
-        ];
-        peaks.forEach(([a, b, c, color]) => {
-          ctx.fillStyle = color;
-          ctx.beginPath();
-          ctx.moveTo(a[0], a[1]);
-          ctx.lineTo(b[0], b[1]);
-          ctx.lineTo(c[0], c[1]);
-          ctx.closePath();
-          ctx.fill();
-        });
-        ctx.fillStyle = '#263830';
-        ctx.fillRect(0, 500, 1200, 250);
-        ctx.fillStyle = '#5c3d2e';
-        ctx.fillRect(510, 470, 140, 95);
-        ctx.fillStyle = '#3e2723';
-        ctx.beginPath();
-        ctx.moveTo(490, 475);
-        ctx.lineTo(580, 405);
-        ctx.lineTo(670, 475);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#ffca6b';
-        ctx.fillRect(545, 500, 28, 28);
-        ctx.fillRect(595, 500, 28, 28);
-      } else {
-        const bg = ctx.createLinearGradient(0, 0, 1200, 750);
-        bg.addColorStop(0, '#283618');
-        bg.addColorStop(0.5, '#3a5a40');
-        bg.addColorStop(1, '#588157');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, 1200, 750);
-        for (let i = 0; i < 36; i++) {
-          const cx = (i * 173) % 1200;
-          const cy = (i * 111) % 750;
-          ctx.fillStyle = i % 2 === 0 ? 'rgba(218, 215, 205, 0.14)' : 'rgba(163, 177, 138, 0.2)';
-          ctx.beginPath();
-          ctx.ellipse(cx, cy, 40 + (i % 5) * 18, 18 + (i % 4) * 8, (i * 0.4), 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.fillStyle = 'rgba(255, 244, 214, 0.75)';
-        ctx.beginPath();
-        ctx.arc(930, 190, 85, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      return canvas.toDataURL('image/jpeg', 0.85);
-    }
-
-    // =========================================================================
-    // 4. SEED DATA (DYNAMICALLY ANCHORED TO CURRENT WEEK)
-    // =========================================================================
-    function createSeedState() {
-      const today = toLocalISODate(new Date());
-      const mon = getStartOfWeek(today, 'mon');
-      const d = (offset) => addDays(mon, offset);
-
-      const members = [
-        { id: 'm_sarah', name: 'Sarah', role: 'parent', colorIdx: 1, stars: 0, streak: 5 },
-        { id: 'm_david', name: 'David', role: 'parent', colorIdx: 2, stars: 0, streak: 4 },
-        { id: 'm_maya',  name: 'Maya',  role: 'kid',    colorIdx: 3, stars: 18, streak: 6 },
-        { id: 'm_leo',   name: 'Leo',   role: 'kid',    colorIdx: 4, stars: 12, streak: 4 }
-      ];
-
-      const recipes = [
-        {
-          id: 'rec_salmon',
-          title: 'Sheet-Pan Honey Garlic Salmon',
-          prepTime: '10m',
-          cookTime: '18m',
-          servings: 4,
-          tags: ['Quick', 'Sheet Pan', 'Healthy'],
-          ingredients: [
-            { name: 'Salmon fillets', qty: '1.5 lb', aisle: 'Meat & Seafood' },
-            { name: 'Broccoli florets', qty: '4 cups', aisle: 'Produce' },
-            { name: 'Baby potatoes', qty: '1 lb', aisle: 'Produce' },
-            { name: 'Honey', qty: '3 tbsp', aisle: 'Pantry' },
-            { name: 'Soy sauce', qty: '2 tbsp', aisle: 'Pantry' },
-            { name: 'Garlic cloves', qty: '3', aisle: 'Produce' }
-          ],
-          steps: [
-            'Preheat oven to 400°F and line a large rimmed baking sheet with parchment.',
-            'Toss halved baby potatoes and broccoli florets with olive oil, salt, and pepper; roast potatoes 10 minutes first.',
-            'Whisk honey, soy sauce, and minced garlic together.',
-            'Nestle salmon fillets and broccoli on the sheet pan, brush glaze over salmon, and bake 12–14 minutes until flaky.'
-          ]
-        },
-        {
-          id: 'rec_tacos',
-          title: 'Crispy Baked Chicken Tacos',
-          prepTime: '12m',
-          cookTime: '15m',
-          servings: 4,
-          tags: ['Quick', 'Kid-Friendly'],
-          ingredients: [
-            { name: 'Shredded rotisserie chicken', qty: '3 cups', aisle: 'Meat & Seafood' },
-            { name: 'Corn tortillas', qty: '10', aisle: 'Bakery' },
-            { name: 'Shredded cheddar cheese', qty: '2 cups', aisle: 'Dairy' },
-            { name: 'Salsa', qty: '1 cup', aisle: 'Pantry' },
-            { name: 'Avocado', qty: '2', aisle: 'Produce' },
-            { name: 'Lime', qty: '2', aisle: 'Produce' }
-          ],
-          steps: [
-            'Warm tortillas 20 seconds so they fold without cracking.',
-            'Toss shredded chicken with salsa and a pinch of cumin.',
-            'Fill folded tortillas with chicken and cheese on an oiled baking sheet.',
-            'Bake at 425°F for 12–15 minutes until golden and crisp. Top with sliced avocado and lime.'
-          ]
-        },
-        {
-          id: 'rec_tortellini',
-          title: 'One-Pot Creamy Tomato Tortellini',
-          prepTime: '5m',
-          cookTime: '15m',
-          servings: 4,
-          tags: ['Quick', 'Vegetarian', 'Kid-Friendly'],
-          ingredients: [
-            { name: 'Cheese tortellini', qty: '20 oz', aisle: 'Dairy' },
-            { name: 'Marinara sauce', qty: '24 oz', aisle: 'Pantry' },
-            { name: 'Vegetable broth', qty: '2 cups', aisle: 'Pantry' },
-            { name: 'Baby spinach', qty: '3 cups', aisle: 'Produce' },
-            { name: 'Cream cheese', qty: '4 oz', aisle: 'Dairy' }
-          ],
-          steps: [
-            'Combine marinara sauce and vegetable broth in a wide pot and bring to a gentle simmer.',
-            'Add tortellini and cook covered for 6–7 minutes until tender.',
-            'Stir in cubed cream cheese until silky, then fold in baby spinach until wilted.'
-          ]
-        },
-        {
-          id: 'rec_teriyaki',
-          title: 'Teriyaki Beef & Broccoli Bowls',
-          prepTime: '10m',
-          cookTime: '15m',
-          servings: 4,
-          tags: ['Quick', 'Kid-Friendly'],
-          ingredients: [
-            { name: 'Ground beef', qty: '1 lb', aisle: 'Meat & Seafood' },
-            { name: 'Jasmine rice', qty: '2 cups', aisle: 'Pantry' },
-            { name: 'Broccoli florets', qty: '3 cups', aisle: 'Produce' },
-            { name: 'Soy sauce', qty: '1/3 cup', aisle: 'Pantry' },
-            { name: 'Brown sugar', qty: '2 tbsp', aisle: 'Pantry' },
-            { name: 'Green onions', qty: '3', aisle: 'Produce' }
-          ],
-          steps: [
-            'Cook jasmine rice according to package directions.',
-            'Brown ground beef in a large skillet; drain excess fat and stir in soy sauce, brown sugar, and garlic.',
-            'Add broccoli florets with a splash of water, cover 4 minutes until bright green and tender.',
-            'Spoon over warm rice and top with sliced green onions.'
-          ]
-        },
-        {
-          id: 'rec_quesadillas',
-          title: 'Loaded Black Bean & Veggie Quesadillas',
-          prepTime: '10m',
-          cookTime: '10m',
-          servings: 4,
-          tags: ['Quick', 'Vegetarian', 'Kid-Friendly'],
-          ingredients: [
-            { name: 'Flour tortillas', qty: '8', aisle: 'Bakery' },
-            { name: 'Black beans', qty: '1 can', aisle: 'Pantry' },
-            { name: 'Bell pepper', qty: '1', aisle: 'Produce' },
-            { name: 'Mozzarella cheese', qty: '2 cups', aisle: 'Dairy' },
-            { name: 'Sour cream', qty: '1/2 cup', aisle: 'Dairy' }
-          ],
-          steps: [
-            'Dice bell pepper and mix with drained black beans and a pinch of taco seasoning.',
-            'Layer cheese and bean mixture on half of each tortilla and fold.',
-            'Toast in a dry skillet 3 minutes per side until crisp and melted; slice into wedges.'
-          ]
-        },
-        {
-          id: 'rec_chili',
-          title: 'Slow-Cooker Turkey & Sweet Potato Chili',
-          prepTime: '15m',
-          cookTime: '4h',
-          servings: 6,
-          tags: ['Slow Cooker', 'Healthy'],
-          ingredients: [
-            { name: 'Ground turkey', qty: '1.5 lb', aisle: 'Meat & Seafood' },
-            { name: 'Sweet potato', qty: '2', aisle: 'Produce' },
-            { name: 'Kidney beans', qty: '2 cans', aisle: 'Pantry' },
-            { name: 'Diced tomatoes', qty: '28 oz', aisle: 'Pantry' },
-            { name: 'Yellow onion', qty: '1', aisle: 'Produce' }
-          ],
-          steps: [
-            'Brown turkey and diced onion in a skillet for 5 minutes.',
-            'Transfer to slow cooker with cubed sweet potatoes, beans, diced tomatoes, chili powder, and 1 cup broth.',
-            'Cook on Low 6 hours or High 3.5 hours until sweet potatoes are tender.'
-          ]
-        },
-        {
-          id: 'rec_chicken',
-          title: 'Lemon Herb Roast Chicken & Carrots',
-          prepTime: '15m',
-          cookTime: '35m',
-          servings: 4,
-          tags: ['Sheet Pan', 'Healthy'],
-          ingredients: [
-            { name: 'Chicken thighs', qty: '2 lb', aisle: 'Meat & Seafood' },
-            { name: 'Carrots', qty: '1 lb', aisle: 'Produce' },
-            { name: 'Lemon', qty: '1', aisle: 'Produce' },
-            { name: 'Olive oil', qty: '3 tbsp', aisle: 'Pantry' },
-            { name: 'Garlic cloves', qty: '4', aisle: 'Produce' }
-          ],
-          steps: [
-            'Toss chicken thighs and halved carrots with olive oil, lemon zest, lemon juice, rosemary, and garlic.',
-            'Roast on a sheet pan at 425°F for 32–35 minutes until chicken skin is crisp and carrots caramelize.'
-          ]
-        },
-        {
-          id: 'rec_pizza',
-          title: 'Homemade Friday Pizza Night',
-          prepTime: '15m',
-          cookTime: '14m',
-          servings: 4,
-          tags: ['Kid-Friendly', 'Vegetarian'],
-          ingredients: [
-            { name: 'Pizza dough', qty: '2 balls', aisle: 'Bakery' },
-            { name: 'Marinara sauce', qty: '1 cup', aisle: 'Pantry' },
-            { name: 'Fresh mozzarella', qty: '8 oz', aisle: 'Dairy' },
-            { name: 'Fresh basil', qty: '1 bunch', aisle: 'Produce' },
-            { name: 'Mushrooms', qty: '8 oz', aisle: 'Produce' }
-          ],
-          steps: [
-            'Preheat oven as hot as it goes (475–500°F) with a baking sheet inside.',
-            'Stretch dough onto parchment, spread thin layer of sauce, and let everyone build their own toppings.',
-            'Bake 11–14 minutes until crust blisters and cheese bubbles. Finish with fresh basil.'
-          ]
-        }
-      ];
-
-      const mealPlans = {
-        [`${d(0)}_dinner`]: { recipeId: 'rec_tacos', customTitle: '', cookId: 'm_sarah', votes: 3 },
-        [`${d(1)}_dinner`]: { recipeId: 'rec_tortellini', customTitle: '', cookId: 'm_david', votes: 4 },
-        [`${d(2)}_dinner`]: { recipeId: 'rec_salmon', customTitle: '', cookId: 'm_sarah', votes: 2 },
-        [`${d(4)}_dinner`]: { recipeId: 'rec_pizza', customTitle: '', cookId: 'm_david', votes: 5 },
-        [`${d(5)}_dinner`]: { recipeId: 'rec_teriyaki', customTitle: '', cookId: 'm_sarah', votes: 3 }
-      };
-
-      const events = [
-        { id: 'ev_1', title: 'Morning Run & Coffee', date: d(0), startTime: '07:00', endTime: '07:45', allDay: false, memberIds: ['m_sarah', 'm_david'], location: 'Cedar Creek Trail', notes: '', repeat: 'weekly' },
-        { id: 'ev_2', title: 'Leo Soccer Practice', date: d(1), startTime: '16:30', endTime: '17:45', allDay: false, memberIds: ['m_leo', 'm_david'], location: 'Pinecrest Field 3', notes: 'Bring shin guards & extra water', repeat: 'weekly' },
-        { id: 'ev_3', title: 'Maya Piano Lesson', date: d(2), startTime: '15:45', endTime: '16:30', allDay: false, memberIds: ['m_maya'], location: 'Harmony Studio', notes: 'Practice Sonatina pages 4–5', repeat: 'weekly' },
-        { id: 'ev_4', title: 'Grocery Pickup', date: d(2), startTime: '17:30', endTime: '18:00', allDay: false, memberIds: ['m_sarah'], location: 'Market Fresh Lane', notes: '', repeat: 'none' },
-        { id: 'ev_5', title: 'School Early Release', date: d(3), startTime: '13:30', endTime: '14:00', allDay: false, memberIds: ['m_maya', 'm_leo'], location: 'Oakridge Elementary', notes: 'Sarah picking up', repeat: 'none' },
-        { id: 'ev_6', title: 'Family Movie Night', date: d(4), startTime: '19:30', endTime: '21:15', allDay: false, memberIds: ['m_sarah', 'm_david', 'm_maya', 'm_leo'], location: 'Living Room', notes: 'Leo picks this week', repeat: 'weekly' },
-        { id: 'ev_7', title: 'Leo Saturday Match', date: d(5), startTime: '09:30', endTime: '11:00', allDay: false, memberIds: ['m_leo', 'm_david', 'm_sarah'], location: 'Riverfront Complex', notes: 'Orange jerseys', repeat: 'none' },
-        { id: 'ev_8', title: 'Maya Art Workshop', date: d(5), startTime: '13:00', endTime: '14:30', allDay: false, memberIds: ['m_maya'], location: 'Community Makerspace', notes: '', repeat: 'none' },
-        { id: 'ev_9', title: 'Sunday Prep & Meal Planning', date: d(6), startTime: '16:00', endTime: '17:00', allDay: false, memberIds: ['m_sarah', 'm_david'], location: 'Kitchen', notes: 'Check fridge & sync groceries', repeat: 'weekly' },
-        { id: 'ev_10', title: 'Winter Science Fair', date: addDays(mon, 10), startTime: '18:00', endTime: '19:30', allDay: false, memberIds: ['m_maya', 'm_sarah', 'm_david'], location: 'Oakridge Gym', notes: 'Poster board + volcano model', repeat: 'none' }
-      ];
-
-      const chores = [
-        { id: 'ch_1', title: 'Make bed & tidy pillows', memberId: 'm_maya', routine: 'morning', repeat: 'daily', stars: 1, timerMins: 3, carryOver: false, upForGrabs: false, completedDates: [today] },
-        { id: 'ch_2', title: 'Brush teeth & pack backpack', memberId: 'm_maya', routine: 'morning', repeat: 'weekdays', stars: 1, timerMins: 5, carryOver: false, upForGrabs: false, completedDates: [today] },
-        { id: 'ch_3', title: 'Practice piano (15 min)', memberId: 'm_maya', routine: 'after_school', repeat: 'daily', stars: 3, timerMins: 15, carryOver: true, upForGrabs: false, completedDates: [] },
-        { id: 'ch_4', title: 'Lay out tomorrow\'s clothes', memberId: 'm_maya', routine: 'evening', repeat: 'daily', stars: 1, timerMins: 5, carryOver: false, upForGrabs: false, completedDates: [] },
-
-        { id: 'ch_5', title: 'Make bed & open blinds', memberId: 'm_leo', routine: 'morning', repeat: 'daily', stars: 1, timerMins: 3, carryOver: false, upForGrabs: false, completedDates: [today] },
-        { id: 'ch_6', title: 'Pack water bottle & shoes', memberId: 'm_leo', routine: 'morning', repeat: 'weekdays', stars: 1, timerMins: 5, carryOver: false, upForGrabs: false, completedDates: [] },
-        { id: 'ch_7', title: 'Read 15 minutes', memberId: 'm_leo', routine: 'after_school', repeat: 'daily', stars: 3, timerMins: 15, carryOver: true, upForGrabs: false, completedDates: [] },
-        { id: 'ch_8', title: 'Pick up LEGOs & toys', memberId: 'm_leo', routine: 'evening', repeat: 'daily', stars: 2, timerMins: 10, carryOver: false, upForGrabs: false, completedDates: [] },
-
-        { id: 'ch_9', title: 'Wipe kitchen counters', memberId: 'm_sarah', routine: 'evening', repeat: 'daily', stars: 1, timerMins: 5, carryOver: false, upForGrabs: false, completedDates: [] },
-        { id: 'ch_10', title: 'Start dishwasher before bed', memberId: 'm_david', routine: 'evening', repeat: 'daily', stars: 1, timerMins: 5, carryOver: false, upForGrabs: false, completedDates: [] },
-
-        { id: 'ch_g1', title: 'Unload clean dishwasher', memberId: null, routine: 'anytime', repeat: 'once', stars: 3, timerMins: 10, carryOver: false, upForGrabs: true, completedDates: [], claimedBy: null },
-        { id: 'ch_g2', title: 'Walk Buster around the block', memberId: null, routine: 'anytime', repeat: 'once', stars: 2, timerMins: 15, carryOver: false, upForGrabs: true, completedDates: [], claimedBy: null },
-        { id: 'ch_g3', title: 'Vacuum living room rug', memberId: null, routine: 'anytime', repeat: 'once', stars: 4, timerMins: 10, carryOver: false, upForGrabs: true, completedDates: [], claimedBy: null }
-      ];
-
-      const rewards = [
-        { id: 'rw_1', title: 'Pick Friday Movie', cost: 10, iconName: 'film', desc: 'Full veto power on family movie night' },
-        { id: 'rw_2', title: '30m Extra Screen Time', cost: 12, iconName: 'gamepad', desc: 'Bonus tablet or Switch time on the weekend' },
-        { id: 'rw_3', title: 'Ice Cream Outing', cost: 20, iconName: 'gift', desc: 'Trip to Scoop & Cone after school' },
-        { id: 'rw_4', title: 'Stay Up 30m Late', cost: 15, iconName: 'moon', desc: 'Valid Friday or Saturday night' },
-        { id: 'rw_5', title: '$5 Allowance Boost', cost: 25, iconName: 'award', desc: 'Added to weekend pocket money' },
-        { id: 'rw_6', title: 'Choose Sunday Breakfast', cost: 14, iconName: 'utensils', desc: 'Waffles, crepes, or chocolate chip pancakes' }
-      ];
-
-      const lists = [
-        {
-          id: 'lst_groceries',
-          name: 'Groceries',
-          isGrocery: true,
-          items: [
-            { id: 'li_1', text: 'Honeycrisp apples (6)', aisle: 'Produce', checked: false, note: '' },
-            { id: 'li_2', text: 'Whole milk', aisle: 'Dairy', checked: false, note: '' },
-            { id: 'li_3', text: 'Sourdough loaf', aisle: 'Bakery', checked: false, note: '' },
-            { id: 'li_4', text: 'Olive oil', aisle: 'Pantry', checked: false, note: '' },
-            { id: 'li_5', text: 'Corn tortillas', aisle: 'Bakery', checked: true, note: 'from Crispy Baked Chicken Tacos' }
-          ]
-        },
-        {
-          id: 'lst_todos',
-          name: 'Weekend To-Dos',
-          isGrocery: false,
-          items: [
-            { id: 'li_6', text: 'Drop off library books before Sat 4pm', aisle: 'Other', checked: false, note: '' },
-            { id: 'li_7', text: 'Sign Maya permission slip', aisle: 'Other', checked: false, note: '' },
-            { id: 'li_8', text: 'Swap porch lightbulb', aisle: 'Other', checked: true, note: '' }
-          ]
-        },
-        {
-          id: 'lst_costco',
-          name: 'Costco Run',
-          isGrocery: true,
-          items: [
-            { id: 'li_9', text: 'Paper towels', aisle: 'Household', checked: false, note: '' },
-            { id: 'li_10', text: 'Rotisserie chicken', aisle: 'Meat & Seafood', checked: false, note: '' },
-            { id: 'li_11', text: 'Greek yogurt tubs', aisle: 'Dairy', checked: false, note: '' }
-          ]
-        },
-        {
-          id: 'lst_soccer',
-          name: 'Soccer Bag Checklist',
-          isGrocery: false,
-          items: [
-            { id: 'li_12', text: 'Orange & white jerseys', aisle: 'Other', checked: false, note: '' },
-            { id: 'li_13', text: 'Shin guards & tall socks', aisle: 'Other', checked: false, note: '' },
-            { id: 'li_14', text: 'Cleats & full water bottle', aisle: 'Other', checked: false, note: '' }
-          ]
-        }
-      ];
-
-      const fridgeNotes = [
-        { id: 'fn_1', text: 'Soccer uniform washed & hanging in laundry room', author: 'Sarah', colorIdx: 1 },
-        { id: 'fn_2', text: 'Library books due Saturday by 4pm', author: 'David', colorIdx: 2 }
-      ];
-
-      const photos = [
-        { id: 'ph_1', caption: 'Golden Hour Coastline — Summer Memory', url: generateProceduralArt('coast') },
-        { id: 'ph_2', caption: 'Autumn Birch Trail — Family Hike', url: generateProceduralArt('birch') },
-        { id: 'ph_3', caption: 'Mountain Cabin Morning', url: generateProceduralArt('cabin') },
-        { id: 'ph_4', caption: 'Botanical Conservatory Afternoon', url: generateProceduralArt('botanical') }
-      ];
-
+    function createEmptyState() {
       return {
         version: 2,
         settings: {
-          familyName: 'The Parker Family',
-          weatherNote: '58°F · Sunny',
+          familyName: 'Our Family',
+          weatherNote: '',
           weather: {
             mode: 'manual',
             units: 'fahrenheit',
@@ -790,22 +346,17 @@ Steps:
             allowedEmails: []
           }
         },
-        members,
-        events,
-        recipes,
-        mealPlans,
-        chores,
-        rewards,
-        rewardClaims: [
-          { id: 'rc_1', rewardId: 'rw_1', rewardTitle: 'Pick Friday Movie', cost: 10, memberId: 'm_maya', status: 'approved', createdAt: addDays(today, -3) }
-        ],
-        starHistory: [
-          { id: 'sh_1', memberId: 'm_maya', delta: 3, reason: 'Completed Practice piano', date: addDays(today, -1) },
-          { id: 'sh_2', memberId: 'm_leo', delta: 2, reason: 'Helped tidy living room', date: addDays(today, -1) }
-        ],
-        lists,
-        fridgeNotes,
-        photos,
+        members: [],
+        events: [],
+        recipes: [],
+        mealPlans: {},
+        chores: [],
+        rewards: [],
+        rewardClaims: [],
+        starHistory: [],
+        lists: [],
+        fridgeNotes: [],
+        photos: [],
         icsSubscriptions: [],
         googleCalendarLinks: [],
         googleTaskLinks: []
@@ -890,13 +441,15 @@ Steps:
           }
         }
       } catch (_) {}
-      const seeded = createSeedState();
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(seeded)); } catch (_) {}
-      return seeded;
+      const empty = createEmptyState();
+      if (!API_BASE) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(empty)); } catch (_) {}
+      }
+      return empty;
     }
 
     function normalizeState(s) {
-      const base = createSeedState();
+      const base = createEmptyState();
       const merged = {
         ...base,
         ...s,
@@ -913,7 +466,7 @@ Steps:
             allowedEmails: Array.isArray(s.settings?.googleAuth?.allowedEmails) ? s.settings.googleAuth.allowedEmails : []
           }
         },
-        members: Array.isArray(s.members) && s.members.length ? s.members : base.members,
+        members: Array.isArray(s.members) ? s.members : [],
         events: Array.isArray(s.events) ? s.events : [],
         recipes: Array.isArray(s.recipes) ? s.recipes : [],
         mealPlans: s.mealPlans && typeof s.mealPlans === 'object' ? s.mealPlans : {},
@@ -921,9 +474,9 @@ Steps:
         rewards: Array.isArray(s.rewards) ? s.rewards : [],
         rewardClaims: Array.isArray(s.rewardClaims) ? s.rewardClaims : [],
         starHistory: Array.isArray(s.starHistory) ? s.starHistory : [],
-        lists: Array.isArray(s.lists) && s.lists.length ? s.lists : base.lists,
+        lists: Array.isArray(s.lists) ? s.lists : [],
         fridgeNotes: Array.isArray(s.fridgeNotes) ? s.fridgeNotes : [],
-        photos: Array.isArray(s.photos) && s.photos.length ? s.photos : base.photos,
+        photos: Array.isArray(s.photos) ? s.photos : [],
         icsSubscriptions: Array.isArray(s.icsSubscriptions) ? s.icsSubscriptions : [],
         googleCalendarLinks: Array.isArray(s.googleCalendarLinks) ? s.googleCalendarLinks : [],
         googleTaskLinks: Array.isArray(s.googleTaskLinks) ? s.googleTaskLinks : []
@@ -1826,7 +1379,7 @@ Steps:
           <form id="event-form" class="space-y-4">
             <div>
               <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Title</label>
-              <input id="ev-title" required value="${esc(ev?.title || '')}" placeholder="e.g. Maya Dentist Checkup"
+              <input id="ev-title" required value="${esc(ev?.title || '')}" placeholder="e.g. Dentist Checkup"
                 class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-[var(--h-ink)] text-sm" />
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2113,8 +1666,12 @@ Steps:
     }
 
     function openSendToGroceriesModal(recipesList) {
-      const groceryList = state.lists.find(l => l.isGrocery) || state.lists[0];
-      if (!groceryList) return;
+      let groceryList = state.lists.find(l => l.isGrocery) || state.lists[0];
+      if (!groceryList) {
+        groceryList = { id: uid('lst'), name: 'Groceries', isGrocery: true, items: [] };
+        state.lists.push(groceryList);
+        ui.activeListId = groceryList.id;
+      }
       const existingTexts = new Set(groceryList.items.filter(i => !i.checked).map(i => i.text.toLowerCase()));
 
       const aggregated = [];
@@ -2224,6 +1781,7 @@ Steps:
             const overwrite = document.getElementById('ap-overwrite').checked;
             let pool = vibe === 'all' ? [...state.recipes] : state.recipes.filter(r => (r.tags || []).includes(vibe));
             if (!pool.length) pool = [...state.recipes];
+            if (!pool.length) { showToast('Add recipes first to auto-plan dinners', 'error'); return; }
 
             const usedIds = new Set();
             if (!overwrite) {
@@ -2618,19 +2176,23 @@ Steps:
                 ` : ''}
               </div>
             </div>
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-72 overflow-y-auto">
-              ${state.photos.map((p, idx) => `
-                <div class="relative rounded-xl overflow-hidden border border-[var(--h-border)] bg-[var(--h-bg)]">
-                  <img src="${esc(p.url)}" alt="${esc(p.caption)}" class="w-full h-28 object-cover" />
-                  <div class="p-2 text-xs truncate">${esc(p.caption || 'Family Photo')}</div>
-                  ${state.photos.length > 1 ? `
+            ${state.photos.length === 0 ? `
+              <div class="rounded-xl border border-[var(--h-border)] bg-[var(--h-bg)] p-6 text-center text-xs text-[var(--h-muted)]">
+                No photos yet. Upload a photo above or import from Google Photos.
+              </div>
+            ` : `
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-72 overflow-y-auto">
+                ${state.photos.map((p, idx) => `
+                  <div class="relative rounded-xl overflow-hidden border border-[var(--h-border)] bg-[var(--h-bg)]">
+                    <img src="${esc(p.url)}" alt="${esc(p.caption)}" class="w-full h-28 object-cover" />
+                    <div class="p-2 text-xs truncate">${esc(p.caption || 'Family Photo')}</div>
                     <button type="button" data-del-photo="${idx}" class="absolute top-1.5 right-1.5 p-1 rounded-lg bg-black/65 text-white hover:bg-black/85" aria-label="Delete photo">
                       ${icon('trash', 'w-3.5 h-3.5')}
                     </button>
-                  ` : ''}
-                </div>
-              `).join('')}
-            </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
           </div>
         `,
         onMount: () => {
@@ -3055,7 +2617,7 @@ Steps:
                         <select data-mem-color="${esc(m.id)}" class="px-2 py-1 rounded-lg border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-xs">
                           ${[['1','Sage'],['2','Sky'],['3','Apricot'],['4','Iris'],['5','Rose'],['6','Honey']].map(([c, lbl]) => `<option value="${c}" ${String(m.colorIdx) === c ? 'selected' : ''}>${lbl}</option>`).join('')}
                         </select>
-                        ${state.members.length > 1 ? `<button type="button" data-del-mem="${esc(m.id)}" class="p-1.5 rounded-lg text-[var(--h-muted)] hover:text-[var(--h-error)]" aria-label="Remove member">${icon('trash', 'w-3.5 h-3.5')}</button>` : ''}
+                        <button type="button" data-del-mem="${esc(m.id)}" class="p-1.5 rounded-lg text-[var(--h-muted)] hover:text-[var(--h-error)]" aria-label="Remove member">${icon('trash', 'w-3.5 h-3.5')}</button>
                       </div>
                     </div>
                   `).join('')}
@@ -3072,8 +2634,7 @@ Steps:
                     ${icon('upload', 'w-3.5 h-3.5')} Restore JSON
                     <input id="backup-import" type="file" accept=".json,application/json" class="hidden" />
                   </label>
-                  <button type="button" id="reset-sample" class="px-3 py-1.5 rounded-xl border border-[var(--h-border-strong)] text-xs font-medium hover:bg-[var(--h-subtle)]">Reset Sample Family</button>
-                  <button type="button" id="start-fresh" class="px-3 py-1.5 rounded-xl h-error-soft border text-xs font-medium">Start Fresh</button>
+                  <button type="button" id="start-fresh" class="px-3 py-1.5 rounded-xl h-error-soft border text-xs font-medium">Clear All Data</button>
                 </div>
               </div>
             </div>
@@ -3191,30 +2752,13 @@ Steps:
                 showToast('Invalid JSON file', 'error');
               }
             });
-            document.getElementById('reset-sample').addEventListener('click', () => {
-              state = createSeedState();
-              ui.activeListId = state.lists[0]?.id || '';
-              commitState();
-              closeModal();
-              render();
-              showToast('Sample family restored', 'success');
-            });
             document.getElementById('start-fresh').addEventListener('click', () => {
-              const fresh = createSeedState();
-              fresh.events = [];
-              fresh.mealPlans = {};
-              fresh.chores = [];
-              fresh.fridgeNotes = [];
-              fresh.rewardClaims = [];
-              fresh.starHistory = [];
-              fresh.lists = [{ id: uid('lst'), name: 'Groceries', isGrocery: true, items: [] }];
-              fresh.members = [{ id: uid('m'), name: 'Parent', role: 'parent', colorIdx: 1, stars: 0, streak: 0 }];
-              state = fresh;
-              ui.activeListId = state.lists[0].id;
+              state = createEmptyState();
+              ui.activeListId = '';
               commitState();
               closeModal();
               render();
-              showToast('Started fresh', 'success');
+              showToast('Cleared all data', 'success');
             });
           }
         });
@@ -3934,7 +3478,7 @@ Steps:
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Calendar Label (optional)</label>
-                      <input id="mcs-name" type="text" placeholder="e.g. Sarah Work or Family iCloud"
+                      <input id="mcs-name" type="text" placeholder="e.g. Work or Family iCloud"
                         class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
                     </div>
                     <div>
@@ -4422,17 +3966,19 @@ Steps:
               </button>
             </div>
 
-            <div class="pt-3 border-t border-[var(--h-border)] px-1">
-              <div class="px-1.5 text-xs font-medium text-[var(--h-faint)] mb-2">Kid Focus</div>
-              <div class="flex flex-wrap gap-1.5">
-                ${state.members.filter(m => m.role === 'kid').map(k => `
-                  <button type="button" data-kid-focus="${esc(k.id)}" class="m-accent-${k.colorIdx} inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border m-tint text-xs font-medium hover:opacity-90">
-                    ${avatarHtml(k, 'w-4 h-4 text-xs')}
-                    <span>${esc(k.name)}</span>
-                  </button>
-                `).join('')}
+            ${state.members.some(m => m.role === 'kid') ? `
+              <div class="pt-3 border-t border-[var(--h-border)] px-1">
+                <div class="px-1.5 text-xs font-medium text-[var(--h-faint)] mb-2">Kid Focus</div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${state.members.filter(m => m.role === 'kid').map(k => `
+                    <button type="button" data-kid-focus="${esc(k.id)}" class="m-accent-${k.colorIdx} inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border m-tint text-xs font-medium hover:opacity-90">
+                      ${avatarHtml(k, 'w-4 h-4 text-xs')}
+                      <span>${esc(k.name)}</span>
+                    </button>
+                  `).join('')}
+                </div>
               </div>
-            </div>
+            ` : ''}
           </div>
 
           <div class="space-y-1 pt-4 border-t border-[var(--h-border)]">
@@ -4648,7 +4194,7 @@ Steps:
 
             <form id="quick-add-form" class="flex items-center gap-1.5 w-full lg:w-96">
               <input id="quick-add-input" type="text"
-                placeholder='Quick add: "Maya dentist Thu 3:30pm" or "Dinner Fri: Pizza"'
+                placeholder='Quick add: "Dentist Thu 3:30pm" or "Dinner Fri: Pizza"'
                 class="flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-xs text-[var(--h-ink)] placeholder:text-[var(--h-faint)] focus:outline-none focus:border-[var(--h-border-strong)]" />
               <button type="submit" class="px-3 py-1.5 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-xs font-medium text-[var(--h-ink)] hover:bg-[var(--h-subtle)] shrink-0">
                 Add
@@ -4856,19 +4402,21 @@ Steps:
             <div class="bg-[var(--h-surface)] border border-[var(--h-border)] rounded-2xl p-4 space-y-3">
               <h3 class="text-sm font-semibold">Today's Chore Huddle</h3>
               <div class="text-2xl font-semibold tabular-nums tracking-[-0.03em]">${doneCount} / ${todaysChores.length} <span class="text-xs font-normal text-[var(--h-muted)]">completed</span></div>
-              <div class="divide-y divide-[var(--h-border)] border border-[var(--h-border)] rounded-xl overflow-hidden">
-                ${state.members.map(m => {
-                  const mChores = todaysChores.filter(c => c.memberId === m.id);
-                  if (!mChores.length) return '';
-                  const mDone = mChores.filter(c => isChoreDoneOn(c, today)).length;
-                  return `
-                    <div class="flex items-center justify-between text-xs px-3 py-2 bg-[var(--h-surface)]">
-                      <span class="flex items-center gap-2 font-medium">${avatarHtml(m, 'w-5 h-5 text-xs')} ${esc(m.name)}</span>
-                      <span class="tabular-nums font-semibold">${mDone}/${mChores.length}</span>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
+              ${todaysChores.length > 0 ? `
+                <div class="divide-y divide-[var(--h-border)] border border-[var(--h-border)] rounded-xl overflow-hidden">
+                  ${state.members.map(m => {
+                    const mChores = todaysChores.filter(c => c.memberId === m.id);
+                    if (!mChores.length) return '';
+                    const mDone = mChores.filter(c => isChoreDoneOn(c, today)).length;
+                    return `
+                      <div class="flex items-center justify-between text-xs px-3 py-2 bg-[var(--h-surface)]">
+                        <span class="flex items-center gap-2 font-medium">${avatarHtml(m, 'w-5 h-5 text-xs')} ${esc(m.name)}</span>
+                        <span class="tabular-nums font-semibold">${mDone}/${mChores.length}</span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : `<p class="text-xs text-[var(--h-faint)]">No chores scheduled for today.</p>`}
               <button type="button" data-tab="chores" class="w-full py-2 rounded-lg border border-[var(--h-border)] text-xs font-medium hover:bg-[var(--h-subtle)]">Open Chores</button>
             </div>
           </div>
@@ -4991,30 +4539,42 @@ Steps:
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                ${state.recipes
+              ${(() => {
+                const filteredRecipes = state.recipes
                   .filter(r => ui.recipeTag === 'All' || (r.tags || []).includes(ui.recipeTag))
-                  .filter(r => !ui.recipeSearch || r.title.toLowerCase().includes(ui.recipeSearch.toLowerCase()))
-                  .map(r => `
-                    <div class="bg-[var(--h-surface)] border border-[var(--h-border)] rounded-2xl p-4 flex flex-col justify-between space-y-3">
-                      <div class="space-y-2">
-                        <div class="flex items-start justify-between gap-2">
-                          <h3 class="text-base font-semibold tracking-[-0.015em] leading-snug">${esc(r.title)}</h3>
-                          <span class="text-xs text-[var(--h-muted)] shrink-0 tabular-nums">${esc(r.prepTime)} + ${esc(r.cookTime)}</span>
-                        </div>
-                        <div class="flex flex-wrap gap-1.5">
-                          ${(r.tags || []).map(t => `<span class="px-2 py-0.5 rounded-full h-chip-soft text-xs">${esc(t)}</span>`).join('')}
-                        </div>
-                        <p class="text-xs text-[var(--h-muted)]">${r.ingredients.length} ingredients · Serves ${r.servings}</p>
-                      </div>
-                      <div class="flex items-center justify-between gap-2 pt-3 border-t border-[var(--h-border)]">
-                        <button type="button" data-cook-mode="${esc(r.id)}" class="px-3 py-1.5 rounded-lg h-accent-soft border text-xs font-medium">Cook Mode</button>
-                        <button type="button" data-schedule-recipe="${esc(r.id)}" class="px-3 py-1.5 rounded-lg border border-[var(--h-border)] text-xs font-medium hover:bg-[var(--h-subtle)]">Schedule</button>
-                        <button type="button" data-send-recipe="${esc(r.id)}" class="px-3 py-1.5 rounded-lg border border-[var(--h-border)] text-xs font-medium hover:bg-[var(--h-subtle)]">+ Groceries</button>
-                      </div>
+                  .filter(r => !ui.recipeSearch || r.title.toLowerCase().includes(ui.recipeSearch.toLowerCase()));
+                if (!filteredRecipes.length) {
+                  return `
+                    <div class="rounded-2xl border border-[var(--h-border)] bg-[var(--h-surface)] p-10 text-center space-y-2.5">
+                      <p class="text-sm font-semibold">${state.recipes.length ? 'No matching recipes' : 'No recipes yet'}</p>
+                      <p class="text-xs text-[var(--h-muted)]">${state.recipes.length ? 'Try clearing your search or selecting All tags.' : 'Click + Add Recipe to save your family\'s favorites.'}</p>
                     </div>
-                  `).join('')}
-              </div>
+                  `;
+                }
+                return `
+                  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    ${filteredRecipes.map(r => `
+                      <div class="bg-[var(--h-surface)] border border-[var(--h-border)] rounded-2xl p-4 flex flex-col justify-between space-y-3">
+                        <div class="space-y-2">
+                          <div class="flex items-start justify-between gap-2">
+                            <h3 class="text-base font-semibold tracking-[-0.015em] leading-snug">${esc(r.title)}</h3>
+                            <span class="text-xs text-[var(--h-muted)] shrink-0 tabular-nums">${esc(r.prepTime)} + ${esc(r.cookTime)}</span>
+                          </div>
+                          <div class="flex flex-wrap gap-1.5">
+                            ${(r.tags || []).map(t => `<span class="px-2 py-0.5 rounded-full h-chip-soft text-xs">${esc(t)}</span>`).join('')}
+                          </div>
+                          <p class="text-xs text-[var(--h-muted)]">${r.ingredients.length} ingredients · Serves ${r.servings}</p>
+                        </div>
+                        <div class="flex items-center justify-between gap-2 pt-3 border-t border-[var(--h-border)]">
+                          <button type="button" data-cook-mode="${esc(r.id)}" class="px-3 py-1.5 rounded-lg h-accent-soft border text-xs font-medium">Cook Mode</button>
+                          <button type="button" data-schedule-recipe="${esc(r.id)}" class="px-3 py-1.5 rounded-lg border border-[var(--h-border)] text-xs font-medium hover:bg-[var(--h-subtle)]">Schedule</button>
+                          <button type="button" data-send-recipe="${esc(r.id)}" class="px-3 py-1.5 rounded-lg border border-[var(--h-border)] text-xs font-medium hover:bg-[var(--h-subtle)]">+ Groceries</button>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                `;
+              })()}
             </div>
           `}
         </div>
@@ -5050,71 +4610,79 @@ Steps:
             </div>
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-            ${state.members.map(m => {
-              const mChores = state.chores.filter(c => !c.upForGrabs && c.memberId === m.id && getChoreAppliesToDate(c, today) && (ui.choreRoutine === 'all' || c.routine === ui.choreRoutine));
-              const done = mChores.filter(c => isChoreDoneOn(c, today)).length;
-              const pct = mChores.length ? Math.round((done / mChores.length) * 100) : 0;
+          ${state.members.length === 0 ? `
+            <div class="rounded-2xl border border-[var(--h-border)] bg-[var(--h-surface)] p-10 text-center space-y-2.5">
+              <p class="text-sm font-semibold">No family members yet</p>
+              <p class="text-xs text-[var(--h-muted)]">Add family members in Settings to assign daily routines and chores.</p>
+              <button type="button" data-action="open-settings" class="mt-1 px-4 py-2 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium">Open Settings</button>
+            </div>
+          ` : `
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+              ${state.members.map(m => {
+                const mChores = state.chores.filter(c => !c.upForGrabs && c.memberId === m.id && getChoreAppliesToDate(c, today) && (ui.choreRoutine === 'all' || c.routine === ui.choreRoutine));
+                const done = mChores.filter(c => isChoreDoneOn(c, today)).length;
+                const pct = mChores.length ? Math.round((done / mChores.length) * 100) : 0;
 
-              return `
-                <div class="m-accent-${m.colorIdx} bg-[var(--h-surface)] border border-[var(--h-border)] m-top-bar rounded-2xl overflow-hidden flex flex-col">
-                  <div class="px-4 py-3.5 border-b border-[var(--h-border)] space-y-2.5">
-                    <div class="flex items-center justify-between gap-2">
-                      <div class="flex items-center gap-2.5">
-                        ${avatarHtml(m, 'w-8 h-8 text-sm')}
-                        <div>
-                          <div class="font-semibold text-sm leading-tight">${esc(m.name)}</div>
-                          <div class="text-xs text-[var(--h-muted)] flex items-center gap-2.5 mt-0.5 tabular-nums">
-                            <span class="inline-flex items-center gap-1">${icon('flame', 'w-3.5 h-3.5 m-text')} ${m.streak || 0}d</span>
-                            <span class="inline-flex items-center gap-1 font-medium text-[var(--h-ink)]">${icon('star', 'w-3.5 h-3.5 text-[var(--h-warning)]')} ${m.stars || 0}</span>
-                          </div>
-                        </div>
-                      </div>
-                      <span class="text-xs font-medium text-[var(--h-muted)] tabular-nums">${done}/${mChores.length}</span>
-                    </div>
-                    <div class="w-full h-1 rounded-full bg-[var(--h-subtle)] overflow-hidden">
-                      <div class="h-full m-dot transition-all duration-300" style="width: ${pct}%"></div>
-                    </div>
-                  </div>
-
-                  <div class="divide-y divide-[var(--h-border)] flex-1">
-                    ${mChores.length === 0 ? `<div class="text-xs text-[var(--h-faint)] text-center py-8">No chores in this slot</div>` : mChores.map(ch => {
-                      const isDone = isChoreDoneOn(ch, today);
-                      const late = isChoreLate(ch, today);
-                      return `
-                        <div class="px-4 py-3 flex items-start gap-3 ${isDone ? 'opacity-55 bg-[#FAF9F7]' : 'hover:bg-[#FAF9F7]'} transition-colors">
-                          <button type="button" data-toggle-chore="${esc(ch.id)}" class="mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${isDone ? 'bg-[var(--h-success)] border-[var(--h-success)] text-white' : 'border-[var(--h-border-strong)] hover:border-[var(--h-ink)]'}" aria-label="Toggle chore">
-                            ${isDone ? icon('check', 'w-3 h-3') : ''}
-                          </button>
-                          <div class="flex-1 min-w-0">
-                            <button type="button" data-edit-chore="${esc(ch.id)}" class="text-left w-full text-sm font-medium leading-snug ${isDone ? 'line-through text-[var(--h-muted)]' : 'text-[var(--h-ink)]'}">
-                              ${esc(ch.title)}
-                            </button>
-                            <div class="flex flex-wrap items-center gap-2 mt-1 text-xs text-[var(--h-muted)]">
-                              ${ch.stars > 0 ? `<span class="tabular-nums font-medium text-[var(--h-warning)]">+${ch.stars} ★</span>` : ''}
-                              ${ch.timerMins > 0 && !isDone ? `
-                                <button type="button" data-start-chore-timer="${esc(ch.id)}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--h-subtle)] hover:bg-[var(--h-hover)] text-[var(--h-ink)] font-medium">
-                                  ${icon('timer', 'w-3 h-3')} ${ch.timerMins}m
-                                </button>
-                              ` : ''}
-                              ${late ? `<span class="px-1.5 py-0.5 rounded h-error-soft border text-xs font-medium">Carry-over</span>` : ''}
+                return `
+                  <div class="m-accent-${m.colorIdx} bg-[var(--h-surface)] border border-[var(--h-border)] m-top-bar rounded-2xl overflow-hidden flex flex-col">
+                    <div class="px-4 py-3.5 border-b border-[var(--h-border)] space-y-2.5">
+                      <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5">
+                          ${avatarHtml(m, 'w-8 h-8 text-sm')}
+                          <div>
+                            <div class="font-semibold text-sm leading-tight">${esc(m.name)}</div>
+                            <div class="text-xs text-[var(--h-muted)] flex items-center gap-2.5 mt-0.5 tabular-nums">
+                              <span class="inline-flex items-center gap-1">${icon('flame', 'w-3.5 h-3.5 m-text')} ${m.streak || 0}d</span>
+                              <span class="inline-flex items-center gap-1 font-medium text-[var(--h-ink)]">${icon('star', 'w-3.5 h-3.5 text-[var(--h-warning)]')} ${m.stars || 0}</span>
                             </div>
                           </div>
                         </div>
-                      `;
-                    }).join('')}
+                        <span class="text-xs font-medium text-[var(--h-muted)] tabular-nums">${done}/${mChores.length}</span>
+                      </div>
+                      <div class="w-full h-1 rounded-full bg-[var(--h-subtle)] overflow-hidden">
+                        <div class="h-full m-dot transition-all duration-300" style="width: ${pct}%"></div>
+                      </div>
+                    </div>
+
+                    <div class="divide-y divide-[var(--h-border)] flex-1">
+                      ${mChores.length === 0 ? `<div class="text-xs text-[var(--h-faint)] text-center py-8">No chores in this slot</div>` : mChores.map(ch => {
+                        const isDone = isChoreDoneOn(ch, today);
+                        const late = isChoreLate(ch, today);
+                        return `
+                          <div class="px-4 py-3 flex items-start gap-3 ${isDone ? 'opacity-55 bg-[#FAF9F7]' : 'hover:bg-[#FAF9F7]'} transition-colors">
+                            <button type="button" data-toggle-chore="${esc(ch.id)}" class="mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${isDone ? 'bg-[var(--h-success)] border-[var(--h-success)] text-white' : 'border-[var(--h-border-strong)] hover:border-[var(--h-ink)]'}" aria-label="Toggle chore">
+                              ${isDone ? icon('check', 'w-3 h-3') : ''}
+                            </button>
+                            <div class="flex-1 min-w-0">
+                              <button type="button" data-edit-chore="${esc(ch.id)}" class="text-left w-full text-sm font-medium leading-snug ${isDone ? 'line-through text-[var(--h-muted)]' : 'text-[var(--h-ink)]'}">
+                                ${esc(ch.title)}
+                              </button>
+                              <div class="flex flex-wrap items-center gap-2 mt-1 text-xs text-[var(--h-muted)]">
+                                ${ch.stars > 0 ? `<span class="tabular-nums font-medium text-[var(--h-warning)]">+${ch.stars} ★</span>` : ''}
+                                ${ch.timerMins > 0 && !isDone ? `
+                                  <button type="button" data-start-chore-timer="${esc(ch.id)}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--h-subtle)] hover:bg-[var(--h-hover)] text-[var(--h-ink)] font-medium">
+                                    ${icon('timer', 'w-3 h-3')} ${ch.timerMins}m
+                                  </button>
+                                ` : ''}
+                                ${late ? `<span class="px-1.5 py-0.5 rounded h-error-soft border text-xs font-medium">Carry-over</span>` : ''}
+                              </div>
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
                   </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
+                `;
+              }).join('')}
+            </div>
+          `}
 
           <section class="bg-[var(--h-surface)] border border-[var(--h-border)] rounded-2xl p-4 space-y-3">
             <div class="flex items-center justify-between">
               <h2 class="text-sm font-semibold">Up for Grabs · Bonus Chores</h2>
               <span class="text-xs font-medium text-[var(--h-muted)]">${upForGrabs.length} available</span>
             </div>
-            ${upForGrabs.length === 0 ? `<p class="text-xs text-[var(--h-faint)]">All bonus chores claimed for today.</p>` : `
+            ${upForGrabs.length === 0 ? `<p class="text-xs text-[var(--h-faint)]">${state.chores.some(c => c.upForGrabs) ? 'All bonus chores claimed for today.' : 'No bonus chores yet.'}</p>` : `
               <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 ${upForGrabs.map(ch => `
                   <div class="p-3 rounded-xl border border-[var(--h-border)] bg-[var(--h-bg)] flex items-center justify-between gap-3">
@@ -5155,27 +4723,35 @@ Steps:
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            ${state.members.map(m => {
-              const nextGoal = [...state.rewards].sort((a, b) => a.cost - b.cost).find(r => r.cost > (m.stars || 0)) || state.rewards[0];
-              const pct = nextGoal ? Math.min(100, Math.round(((m.stars || 0) / nextGoal.cost) * 100)) : 100;
-              const isSelected = selectedMem?.id === m.id;
-              return `
-                <button type="button" data-select-reward-member="${esc(m.id)}" class="m-accent-${m.colorIdx} text-left p-4 rounded-2xl border transition-all ${isSelected ? 'bg-[var(--h-surface)] border-[var(--h-ink)] ring-1 ring-[var(--h-ink)]' : 'bg-[var(--h-surface)] border-[var(--h-border)] hover:border-[var(--h-border-strong)]'} space-y-2.5">
-                  <div class="flex items-center justify-between">
-                    <span class="flex items-center gap-2 font-semibold text-sm">${avatarHtml(m, 'w-6 h-6 text-xs')} ${esc(m.name)}</span>
-                    <span class="text-base font-semibold tabular-nums inline-flex items-center gap-1">${icon('star', 'w-4 h-4 text-[var(--h-warning)]')} ${m.stars || 0}</span>
-                  </div>
-                  ${nextGoal ? `
-                    <div class="text-xs text-[var(--h-muted)] truncate">Next: ${esc(nextGoal.title)} (${nextGoal.cost})</div>
-                    <div class="w-full h-1.5 rounded-full bg-[var(--h-subtle)] overflow-hidden">
-                      <div class="h-full m-dot" style="width: ${pct}%"></div>
+          ${state.members.length === 0 ? `
+            <div class="rounded-2xl border border-[var(--h-border)] bg-[var(--h-surface)] p-8 text-center space-y-2.5">
+              <p class="text-sm font-semibold">No family members yet</p>
+              <p class="text-xs text-[var(--h-muted)]">Add family members in Settings to track stars and redeem rewards.</p>
+              <button type="button" data-action="open-settings" class="mt-1 px-4 py-2 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium">Open Settings</button>
+            </div>
+          ` : `
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              ${state.members.map(m => {
+                const nextGoal = [...state.rewards].sort((a, b) => a.cost - b.cost).find(r => r.cost > (m.stars || 0)) || state.rewards[0];
+                const pct = nextGoal ? Math.min(100, Math.round(((m.stars || 0) / nextGoal.cost) * 100)) : 100;
+                const isSelected = selectedMem?.id === m.id;
+                return `
+                  <button type="button" data-select-reward-member="${esc(m.id)}" class="m-accent-${m.colorIdx} text-left p-4 rounded-2xl border transition-all ${isSelected ? 'bg-[var(--h-surface)] border-[var(--h-ink)] ring-1 ring-[var(--h-ink)]' : 'bg-[var(--h-surface)] border-[var(--h-border)] hover:border-[var(--h-border-strong)]'} space-y-2.5">
+                    <div class="flex items-center justify-between">
+                      <span class="flex items-center gap-2 font-semibold text-sm">${avatarHtml(m, 'w-6 h-6 text-xs')} ${esc(m.name)}</span>
+                      <span class="text-base font-semibold tabular-nums inline-flex items-center gap-1">${icon('star', 'w-4 h-4 text-[var(--h-warning)]')} ${m.stars || 0}</span>
                     </div>
-                  ` : ''}
-                </button>
-              `;
-            }).join('')}
-          </div>
+                    ${nextGoal ? `
+                      <div class="text-xs text-[var(--h-muted)] truncate">Next: ${esc(nextGoal.title)} (${nextGoal.cost})</div>
+                      <div class="w-full h-1.5 rounded-full bg-[var(--h-subtle)] overflow-hidden">
+                        <div class="h-full m-dot" style="width: ${pct}%"></div>
+                      </div>
+                    ` : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          `}
 
           ${pending.length > 0 ? `
             <section class="bg-[var(--h-surface)] border border-[#E5B869] rounded-2xl p-4 space-y-2.5">
@@ -5201,49 +4777,60 @@ Steps:
           ` : ''}
 
           <div class="space-y-2.5">
-            <div class="text-xs text-[var(--h-muted)]">
-              Redeeming for <strong class="text-[var(--h-ink)]">${esc(selectedMem?.name)}</strong> · ${selectedMem?.stars || 0} stars available
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              ${state.rewards.map(rw => {
-                const canAfford = (selectedMem?.stars || 0) >= rw.cost;
-                return `
-                  <div class="bg-[var(--h-surface)] border border-[var(--h-border)] rounded-2xl p-4 flex flex-col justify-between space-y-4">
-                    <div class="flex items-start justify-between gap-3">
-                      <div class="flex items-start gap-3">
-                        <div class="w-10 h-10 rounded-xl bg-[var(--h-subtle)] border border-[var(--h-border)] flex items-center justify-center text-[var(--h-ink)] shrink-0">
-                          ${icon(rw.iconName || 'gift', 'w-5 h-5')}
+            ${selectedMem ? `
+              <div class="text-xs text-[var(--h-muted)]">
+                Redeeming for <strong class="text-[var(--h-ink)]">${esc(selectedMem.name)}</strong> · ${selectedMem.stars || 0} stars available
+              </div>
+            ` : ''}
+            ${state.rewards.length === 0 ? `
+              <div class="rounded-2xl border border-[var(--h-border)] bg-[var(--h-surface)] p-8 text-center space-y-2">
+                <p class="text-sm font-semibold">No rewards yet</p>
+                <p class="text-xs text-[var(--h-muted)]">Click + Add Reward to create family rewards.</p>
+              </div>
+            ` : `
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                ${state.rewards.map(rw => {
+                  const canAfford = Boolean(selectedMem) && (selectedMem.stars || 0) >= rw.cost;
+                  return `
+                    <div class="bg-[var(--h-surface)] border border-[var(--h-border)] rounded-2xl p-4 flex flex-col justify-between space-y-4">
+                      <div class="flex items-start justify-between gap-3">
+                        <div class="flex items-start gap-3">
+                          <div class="w-10 h-10 rounded-xl bg-[var(--h-subtle)] border border-[var(--h-border)] flex items-center justify-center text-[var(--h-ink)] shrink-0">
+                            ${icon(rw.iconName || 'gift', 'w-5 h-5')}
+                          </div>
+                          <div>
+                            <button type="button" data-edit-reward="${esc(rw.id)}" class="text-left font-semibold text-sm hover:underline">${esc(rw.title)}</button>
+                            <p class="text-xs text-[var(--h-muted)] mt-0.5">${esc(rw.desc || 'Family reward')}</p>
+                          </div>
                         </div>
-                        <div>
-                          <button type="button" data-edit-reward="${esc(rw.id)}" class="text-left font-semibold text-sm hover:underline">${esc(rw.title)}</button>
-                          <p class="text-xs text-[var(--h-muted)] mt-0.5">${esc(rw.desc || 'Family reward')}</p>
-                        </div>
+                        <span class="px-2.5 py-0.5 rounded-full h-warning-soft border text-xs font-semibold tabular-nums shrink-0">${rw.cost} ★</span>
                       </div>
-                      <span class="px-2.5 py-0.5 rounded-full h-warning-soft border text-xs font-semibold tabular-nums shrink-0">${rw.cost} ★</span>
+                      <button type="button" data-redeem-reward="${esc(rw.id)}" ${!canAfford ? 'disabled' : ''}
+                        class="w-full py-2 rounded-lg text-xs font-medium transition-opacity ${canAfford ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)] hover:opacity-90' : 'bg-[var(--h-subtle)] text-[var(--h-faint)] cursor-not-allowed'}">
+                        ${selectedMem ? (canAfford ? `Redeem for ${esc(selectedMem.name)}` : `Needs ${rw.cost - (selectedMem.stars || 0)} more stars`) : 'Add a family member to redeem'}
+                      </button>
                     </div>
-                    <button type="button" data-redeem-reward="${esc(rw.id)}" ${!canAfford ? 'disabled' : ''}
-                      class="w-full py-2 rounded-lg text-xs font-medium transition-opacity ${canAfford ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)] hover:opacity-90' : 'bg-[var(--h-subtle)] text-[var(--h-faint)] cursor-not-allowed'}">
-                      ${canAfford ? `Redeem for ${esc(selectedMem?.name)}` : `Needs ${rw.cost - (selectedMem?.stars || 0)} more stars`}
-                    </button>
-                  </div>
-                `;
-              }).join('')}
-            </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
           </div>
 
           <section class="bg-[var(--h-surface)] border border-[var(--h-border)] rounded-2xl p-4 space-y-2.5">
             <h2 class="text-sm font-semibold">Recent Star Ledger</h2>
-            <div class="divide-y divide-[var(--h-border)] max-h-52 overflow-y-auto">
-              ${state.starHistory.slice(0, 12).map(h => {
-                const m = getMember(h.memberId);
-                return `
-                  <div class="flex items-center justify-between text-xs py-2">
-                    <span><strong>${esc(m?.name || 'Member')}</strong> · ${esc(h.reason)}</span>
-                    <span class="font-semibold tabular-nums ${h.delta >= 0 ? 'text-[var(--h-success)]' : 'text-[var(--h-muted)]'}">${h.delta >= 0 ? '+' : ''}${h.delta} ★</span>
-                  </div>
-                `;
-              }).join('')}
-            </div>
+            ${state.starHistory.length === 0 ? `<p class="text-xs text-[var(--h-faint)] py-3 text-center">No star activity yet.</p>` : `
+              <div class="divide-y divide-[var(--h-border)] max-h-52 overflow-y-auto">
+                ${state.starHistory.slice(0, 12).map(h => {
+                  const m = getMember(h.memberId);
+                  return `
+                    <div class="flex items-center justify-between text-xs py-2">
+                      <span><strong>${esc(m?.name || 'Member')}</strong> · ${esc(h.reason)}</span>
+                      <span class="font-semibold tabular-nums ${h.delta >= 0 ? 'text-[var(--h-success)]' : 'text-[var(--h-muted)]'}">${h.delta >= 0 ? '+' : ''}${h.delta} ★</span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
           </section>
         </div>
       `;
@@ -5254,7 +4841,39 @@ Steps:
     // -------------------------------------------------------------------------
     function renderListsTab() {
       const activeList = state.lists.find(l => l.id === ui.activeListId) || state.lists[0];
-      if (!activeList) return '';
+      if (!activeList) {
+        return `
+          <div class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h1 class="text-xl sm:text-2xl font-semibold tracking-[-0.03em]">Shared Lists</h1>
+              <div class="flex items-center gap-2">
+                ${API_BASE ? `
+                  <button type="button" data-action="open-google-tasks" class="px-3 py-1.5 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] hover:bg-[var(--h-subtle)] text-xs font-medium inline-flex items-center gap-1.5">
+                    ${icon('google', 'w-3.5 h-3.5')} Google Tasks
+                  </button>
+                ` : ''}
+                <button type="button" data-action="new-list" class="px-3.5 py-1.5 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center gap-1.5">
+                  ${icon('plus', 'w-3.5 h-3.5')} New List
+                </button>
+              </div>
+            </div>
+            <div class="rounded-2xl border border-[var(--h-border)] bg-[var(--h-surface)] p-10 text-center space-y-3">
+              <p class="text-sm font-semibold">No lists yet</p>
+              <p class="text-xs text-[var(--h-muted)]">Create a grocery or family checklist, or connect a Google Tasks list.</p>
+              <div class="flex flex-wrap justify-center gap-2 pt-1">
+                <button type="button" data-action="new-list" class="px-4 py-2 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center gap-1.5">
+                  ${icon('plus', 'w-3.5 h-3.5')} Create List
+                </button>
+                ${API_BASE ? `
+                  <button type="button" data-action="open-google-tasks" class="px-4 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--h-subtle)]">
+                    ${icon('google', 'w-3.5 h-3.5')} Connect Google Tasks
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      }
       const openItems = activeList.items.filter(i => !i.checked);
       const doneItems = activeList.items.filter(i => i.checked);
 
@@ -5424,12 +5043,6 @@ Steps:
                     <button type="button" data-import-mode="${id}" class="px-2.5 py-1 rounded-md font-medium ${ui.importMode === id ? 'bg-[var(--h-surface)] text-[var(--h-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]' : 'text-[var(--h-muted)]'}">${lbl}</button>
                   `).join('')}
                 </div>
-              </div>
-
-              <div class="flex flex-wrap gap-1.5">
-                <button type="button" data-demo-magic="school" class="px-2.5 py-1 rounded-lg h-chip-soft text-xs font-medium hover:bg-[var(--h-hover)]">Try School Newsletter</button>
-                <button type="button" data-demo-magic="soccer" class="px-2.5 py-1 rounded-lg h-chip-soft text-xs font-medium hover:bg-[var(--h-hover)]">Try Soccer Schedule</button>
-                <button type="button" data-demo-magic="recipe" class="px-2.5 py-1 rounded-lg h-chip-soft text-xs font-medium hover:bg-[var(--h-hover)]">Try Recipe Text</button>
               </div>
 
               <textarea id="magic-text-in" rows="6" placeholder="Paste any school newsletter, sports dates, grocery list, or recipe..."
@@ -5693,8 +5306,9 @@ Steps:
     // PHOTO FRAME OVERLAY
     // -------------------------------------------------------------------------
     function renderPhotoFrameOverlay() {
-      const photos = state.photos.length ? state.photos : [{ caption: 'Family Frame', url: generateProceduralArt('coast') }];
-      const cur = photos[ui.photoIndex % photos.length];
+      const photos = state.photos;
+      const hasPhotos = photos.length > 0;
+      const cur = hasPhotos ? photos[ui.photoIndex % photos.length] : null;
       const today = toLocalISODate(new Date());
       const todaysEvents = getEventsForDate(today);
       const nextEv = todaysEvents[0];
@@ -5707,17 +5321,30 @@ Steps:
 
       return `
         <div class="fixed inset-0 z-50 bg-neutral-950 text-white overflow-hidden select-none">
-          <img src="${esc(cur.url)}" alt="${esc(cur.caption)}" class="w-full h-full object-cover ken-burns ${ui.photoPlaying ? '' : 'paused'}" />
-          <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/30 pointer-events-none"></div>
+          ${hasPhotos ? `
+            <img src="${esc(cur.url)}" alt="${esc(cur.caption)}" class="w-full h-full object-cover ken-burns ${ui.photoPlaying ? '' : 'paused'}" />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/30 pointer-events-none"></div>
+          ` : `
+            <div class="w-full h-full bg-gradient-to-br from-neutral-900 via-neutral-950 to-stone-900 flex flex-col items-center justify-center px-6 text-center pb-24">
+              <div class="w-12 h-12 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center mb-3">
+                ${icon('image', 'w-6 h-6 text-white/80')}
+              </div>
+              <p class="text-base font-semibold">No photos in your frame yet</p>
+              <p class="text-xs text-white/65 mt-1 mb-4">Upload family photos or import from Google Photos.</p>
+              <button type="button" data-pf="manage" class="px-4 py-2 rounded-full bg-white text-neutral-900 text-xs font-semibold hover:bg-white/90">Manage Photos</button>
+            </div>
+          `}
 
           <div class="absolute top-4 inset-x-4 flex items-center justify-between gap-3">
             <span class="px-3 py-1.5 rounded-full bg-black/50 backdrop-blur-md text-xs font-medium border border-white/15">
-              ${esc(cur.caption || state.settings.familyName)}
+              ${esc(cur?.caption || state.settings.familyName || 'RHTHM Photo Frame')}
             </span>
             <div class="flex items-center gap-2">
-              <button type="button" data-pf="prev" class="p-2 rounded-full bg-black/50 hover:bg-black/75 border border-white/15" aria-label="Previous photo">${icon('chevronLeft', 'w-4 h-4')}</button>
-              <button type="button" data-pf="play" class="p-2 rounded-full bg-black/50 hover:bg-black/75 border border-white/15" aria-label="Play/Pause">${icon(ui.photoPlaying ? 'pause' : 'play', 'w-4 h-4')}</button>
-              <button type="button" data-pf="next" class="p-2 rounded-full bg-black/50 hover:bg-black/75 border border-white/15" aria-label="Next photo">${icon('chevronRight', 'w-4 h-4')}</button>
+              ${hasPhotos ? `
+                <button type="button" data-pf="prev" class="p-2 rounded-full bg-black/50 hover:bg-black/75 border border-white/15" aria-label="Previous photo">${icon('chevronLeft', 'w-4 h-4')}</button>
+                <button type="button" data-pf="play" class="p-2 rounded-full bg-black/50 hover:bg-black/75 border border-white/15" aria-label="Play/Pause">${icon(ui.photoPlaying ? 'pause' : 'play', 'w-4 h-4')}</button>
+                <button type="button" data-pf="next" class="p-2 rounded-full bg-black/50 hover:bg-black/75 border border-white/15" aria-label="Next photo">${icon('chevronRight', 'w-4 h-4')}</button>
+              ` : ''}
               <button type="button" data-pf="manage" class="px-3.5 py-2 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 text-xs font-medium">Manage Photos</button>
               <button type="button" data-pf="exit" class="px-4 py-2 rounded-full bg-white text-neutral-900 text-xs font-semibold">Exit Frame</button>
             </div>
@@ -6121,13 +5748,6 @@ Steps:
 
       document.querySelectorAll('[data-import-mode]').forEach(b => b.addEventListener('click', () => { ui.importMode = b.dataset.importMode; ui.importParsed = []; render(); }));
       document.getElementById('magic-text-in')?.addEventListener('input', (e) => { ui.importText = e.target.value; });
-      document.querySelectorAll('[data-demo-magic]').forEach(b => b.addEventListener('click', () => {
-        const key = b.dataset.demoMagic;
-        ui.importText = DEMO_MAGIC_TEXTS[key];
-        ui.importMode = key === 'recipe' ? 'recipe' : 'events';
-        ui.importParsed = parseMagicText(ui.importText, ui.importMode);
-        render();
-      }));
       document.getElementById('magic-parse-btn')?.addEventListener('click', () => {
         const txt = document.getElementById('magic-text-in')?.value || '';
         ui.importText = txt;
@@ -6146,7 +5766,12 @@ Steps:
           picked.forEach(ev => { const { selected, ...clean } = ev; state.events.push(clean); });
           showToast(`Imported ${picked.length} events`, 'success');
         } else if (ui.importMode === 'list') {
-          const grocery = state.lists.find(l => l.isGrocery) || state.lists[0];
+          let grocery = state.lists.find(l => l.isGrocery) || state.lists[0];
+          if (!grocery) {
+            grocery = { id: uid('lst'), name: 'Groceries', isGrocery: true, items: [] };
+            state.lists.push(grocery);
+            ui.activeListId = grocery.id;
+          }
           picked.forEach(item => grocery.items.unshift({ id: uid('li'), text: item.text, aisle: item.aisle, checked: false, note: 'Magic Import' }));
           showToast(`Added ${picked.length} items to ${grocery.name}`, 'success');
         } else if (ui.importMode === 'recipe') {
