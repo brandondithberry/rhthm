@@ -4095,7 +4095,7 @@
 
       app.innerHTML = `
         <!-- Sleek Architectural Left Rail -->
-        <aside class="hidden md:flex md:flex-col w-56 shrink-0 bg-[var(--h-sidebar)] border-r border-[var(--h-border)] min-h-screen px-3.5 py-4 justify-between">
+        <aside class="hidden md:flex md:flex-col w-48 xl:w-56 shrink-0 bg-[var(--h-sidebar)] border-r border-[var(--h-border)] min-h-screen px-3 xl:px-3.5 py-4 justify-between">
           <div class="space-y-6">
             <div class="px-2 pt-0.5 space-y-2">
               <div class="flex items-center gap-2.5">
@@ -4189,7 +4189,7 @@
         </header>
 
         <!-- Main Workspace -->
-        <main class="flex-1 min-w-0 pb-20 md:pb-6 p-3.5 sm:p-5 lg:p-6 max-w-[1540px] w-full mx-auto">
+        <main class="flex-1 min-w-0 pb-20 md:pb-6 p-3.5 sm:p-4 xl:p-6 max-w-[1540px] w-full mx-auto">
           ${renderActiveTab()}
         </main>
 
@@ -4395,6 +4395,7 @@
           if (df?.date) weatherDays.set(df.date, df);
         }
       }
+      const hasWeekWeather = days.some(iso => weatherDays.has(iso));
 
       return `
         <div class="rounded-2xl border border-[var(--h-border)] bg-[var(--h-surface)] overflow-hidden">
@@ -4411,24 +4412,37 @@
               const dinnerTitle = dinnerRec ? dinnerRec.title : (dinnerPlan?.customTitle || '');
 
               return `
-                <div class="flex flex-col lg:min-h-[420px]">
+                <div class="flex flex-col min-w-0 lg:min-h-[420px]">
                   <!-- Day Header -->
-                  <div class="px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-1 border-b border-[var(--h-border)] ${isToday ? 'bg-[#FAFAF8]' : ''}">
-                    <div class="flex items-center gap-1.5 min-w-0">
-                      <span class="text-xs font-medium tracking-[0.04em] ${isToday ? 'text-[var(--h-accent)]' : 'text-[var(--h-muted)]'}">${esc(dayName)}</span>
-                      <span class="w-6 h-6 rounded-full text-xs font-semibold tabular-nums flex items-center justify-center shrink-0 ${isToday ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)]' : 'text-[var(--h-ink)]'}">${dayNum}</span>
+                  <div data-cal-day-header="${iso}" class="px-2.5 lg:px-3 py-2.5 flex flex-col gap-1.5 border-b border-[var(--h-border)] ${isToday ? 'bg-[#FAFAF8]' : ''}">
+                    <div class="flex items-center justify-between gap-1.5 min-w-0">
+                      <div data-cal-day-title class="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+                        <span class="text-[11px] font-semibold tracking-[0.05em] ${isToday ? 'text-[var(--h-accent)]' : 'text-[var(--h-muted)]'}">${esc(dayName)}</span>
+                        <span class="w-6 h-6 rounded-full text-xs font-semibold tabular-nums flex items-center justify-center shrink-0 ${isToday ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)]' : 'text-[var(--h-ink)]'}">${dayNum}</span>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        ${df ? `
+                          <span title="${esc(df.condition || '')} · High ${Math.round(df.high)}° / Low ${Math.round(df.low)}°${df.precipChance ? ' · ' + df.precipChance + '% precip' : ''}" class="inline-flex lg:hidden items-center gap-1 text-[11px] whitespace-nowrap">
+                            ${icon(df.icon || 'sun', 'w-3.5 h-3.5 shrink-0 ' + weatherIconCls(df.icon || 'sun'))}
+                            <span><span class="tabular-nums font-medium text-[var(--h-ink)]">${Math.round(df.high)}°</span><span class="tabular-nums text-[var(--h-faint)]">/${Math.round(df.low)}°</span></span>
+                          </span>
+                        ` : ''}
+                        <button type="button" data-add-event-date="${iso}" class="p-1 rounded-md text-[var(--h-faint)] hover:text-[var(--h-ink)] hover:bg-[var(--h-subtle)] shrink-0" aria-label="Add event on ${iso}">
+                          ${icon('plus', 'w-3.5 h-3.5')}
+                        </button>
+                      </div>
                     </div>
-                    <div class="flex items-center gap-1 shrink-0">
-                      ${df ? `
-                        <span title="${esc(df.condition || '')} · High ${Math.round(df.high)}° / Low ${Math.round(df.low)}°${df.precipChance ? ' · ' + df.precipChance + '% precip' : ''}" class="inline-flex items-center gap-1 text-[11px]">
-                          ${icon(df.icon || 'sun', 'w-3.5 h-3.5 ' + weatherIconCls(df.icon || 'sun'))}
-                          <span><span class="tabular-nums font-medium text-[var(--h-ink)]">${Math.round(df.high)}°</span><span class="tabular-nums text-[var(--h-faint)]">/${Math.round(df.low)}°</span></span>
-                        </span>
-                      ` : ''}
-                      <button type="button" data-add-event-date="${iso}" class="p-1 rounded-md text-[var(--h-faint)] hover:text-[var(--h-ink)] hover:bg-[var(--h-subtle)]" aria-label="Add event on ${iso}">
-                        ${icon('plus', 'w-3.5 h-3.5')}
-                      </button>
-                    </div>
+                    ${hasWeekWeather ? `
+                      <div data-cal-day-weather class="hidden lg:flex items-center justify-between gap-1 min-h-[16px] text-[11px] leading-none">
+                        ${df ? `
+                          <span title="${esc(df.condition || '')} · High ${Math.round(df.high)}° / Low ${Math.round(df.low)}°${df.precipChance ? ' · ' + df.precipChance + '% precip' : ''}" class="inline-flex items-center gap-1 whitespace-nowrap">
+                            ${icon(df.icon || 'sun', 'w-3.5 h-3.5 shrink-0 ' + weatherIconCls(df.icon || 'sun'))}
+                            <span><span class="tabular-nums font-medium text-[var(--h-ink)]">${Math.round(df.high)}°</span><span class="tabular-nums text-[var(--h-faint)]">/${Math.round(df.low)}°</span></span>
+                          </span>
+                          ${df.precipChance >= 20 ? `<span class="hidden xl:inline text-[10px] text-[var(--h-faint)] tabular-nums">${df.precipChance}%</span>` : ''}
+                        ` : '<span class="text-[var(--h-faint)]">&nbsp;</span>'}
+                      </div>
+                    ` : ''}
                   </div>
 
                   <!-- Unified Dinner Lane (wraps cleanly, zero awkward truncation) -->
