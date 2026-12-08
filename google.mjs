@@ -445,8 +445,17 @@ export function createGoogleClient({ clientId = '', clientSecret = '', fetchImpl
   // Google Calendar API v3
   // ---------------------------------------------------------------------------
   async function listCalendars(accountId) {
-    const data = await googleApiFetch(accountId, 'https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader');
-    const items = Array.isArray(data.items) ? data.items : [];
+    const items = [];
+    let pageToken = '';
+    let pages = 0;
+    do {
+      const params = new URLSearchParams({ maxResults: '250' });
+      if (pageToken) params.set('pageToken', pageToken);
+      const data = await googleApiFetch(accountId, `https://www.googleapis.com/calendar/v3/users/me/calendarList?${params.toString()}`);
+      if (Array.isArray(data.items)) items.push(...data.items);
+      pageToken = data.nextPageToken || '';
+      pages += 1;
+    } while (pageToken && pages < 5);
     return items.map(c => ({
       id: String(c.id || ''),
       summary: String(c.summaryOverride || c.summary || c.id || 'Google Calendar'),
@@ -460,21 +469,30 @@ export function createGoogleClient({ clientId = '', clientSecret = '', fetchImpl
   async function listCalendarEvents(accountId, calendarId, { memberId = null, linkId = '', targetTimeZone = 'America/Los_Angeles' } = {}) {
     const now = Date.now();
     const timeMin = new Date(now - 60 * 86400000).toISOString();
-    const timeMax = new Date(now + 180 * 86400000).toISOString();
-    const params = new URLSearchParams({
-      singleEvents: 'true',
-      orderBy: 'startTime',
-      maxResults: '250',
-      timeMin,
-      timeMax
-    });
-    const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${params.toString()}`;
-    const data = await googleApiFetch(accountId, url);
-    const items = Array.isArray(data.items) ? data.items : [];
-    const out = [];
+    const timeMax = new Date(now + 365 * 86400000).toISOString();
+    const allItems = [];
+    let pageToken = '';
+    let pages = 0;
+    do {
+      const params = new URLSearchParams({
+        singleEvents: 'true',
+        orderBy: 'startTime',
+        maxResults: '2500',
+        timeMin,
+        timeMax
+      });
+      if (pageToken) params.set('pageToken', pageToken);
+      const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${params.toString()}`;
+      const data = await googleApiFetch(accountId, url);
+      if (Array.isArray(data.items)) allItems.push(...data.items);
+      pageToken = data.nextPageToken || '';
+      pages += 1;
+    } while (pageToken && pages < 10 && allItems.length < 5000);
 
-    for (const item of items) {
-      if (!item || item.status === 'cancelled' || !item.summary) continue;
+    const out = [];
+    for (const item of allItems) {
+      if (!item || item.status === 'cancelled') continue;
+      const title = String(item.summary || '').trim() || (item.visibility === 'private' ? 'Private Event' : 'Busy');
       let date = '';
       let endDate = '';
       let startTime = '';
@@ -499,8 +517,18 @@ export function createGoogleClient({ clientId = '', clientSecret = '', fetchImpl
             if (eLocal.date === date) {
               endTime = eLocal.time;
             } else if (eLocal.date > date) {
-              endDate = eLocal.date;
-              endTime = eLocal.time;
+              if (eLocal.time === '00:00') {
+                const prevEnd = addDaysISO(eLocal.date, -1);
+                if (prevEnd === date) {
+                  endTime = '23:59';
+                } else if (prevEnd > date) {
+                  endDate = prevEnd;
+                  endTime = '23:59';
+                }
+              } else {
+                endDate = eLocal.date;
+                endTime = eLocal.time;
+              }
             }
           }
         }
@@ -508,9 +536,15 @@ export function createGoogleClient({ clientId = '', clientSecret = '', fetchImpl
         continue;
       }
 
+      const compactNotes = String(item.description || '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 600);
+
       out.push({
         id: 'gev_' + shortId(`${linkId}|${calendarId}|${item.id}`),
-        title: String(item.summary),
+        title,
         date,
         ...(endDate ? { endDate } : {}),
         startTime,
@@ -518,7 +552,7 @@ export function createGoogleClient({ clientId = '', clientSecret = '', fetchImpl
         allDay,
         memberIds: memberId ? [memberId] : [],
         location: String(item.location || ''),
-        notes: String(item.description || ''),
+        notes: compactNotes,
         repeat: 'none',
         source: 'google',
         googleAccountId: accountId,
@@ -595,8 +629,17 @@ export function createGoogleClient({ clientId = '', clientSecret = '', fetchImpl
   // Google Tasks API v1
   // ---------------------------------------------------------------------------
   async function listTaskLists(accountId) {
-    const data = await googleApiFetch(accountId, 'https://tasks.googleapis.com/tasks/v1/users/@me/lists?maxResults=50');
-    const items = Array.isArray(data.items) ? data.items : [];
+    const items = [];
+    let pageToken = '';
+    let pages = 0;
+    do {
+      const params = new URLSearchParams({ maxResults: '100' });
+      if (pageToken) params.set('pageToken', pageToken);
+      const data = await googleApiFetch(accountId, `https://tasks.googleapis.com/tasks/v1/users/@me/lists?${params.toString()}`);
+      if (Array.isArray(data.items)) items.push(...data.items);
+      pageToken = data.nextPageToken || '';
+      pages += 1;
+    } while (pageToken && pages < 5);
     return items.map(t => ({
       id: String(t.id || ''),
       title: String(t.title || 'My Tasks'),
@@ -605,9 +648,22 @@ export function createGoogleClient({ clientId = '', clientSecret = '', fetchImpl
   }
 
   async function listTasks(accountId, taskListId) {
-    const url = `https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(taskListId)}/tasks?showCompleted=true&showHidden=true&maxResults=100`;
-    const data = await googleApiFetch(accountId, url);
-    const items = Array.isArray(data.items) ? data.items : [];
+    const items = [];
+    let pageToken = '';
+    let pages = 0;
+    do {
+      const params = new URLSearchParams({
+        showCompleted: 'true',
+        showHidden: 'true',
+        maxResults: '100'
+      });
+      if (pageToken) params.set('pageToken', pageToken);
+      const url = `https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(taskListId)}/tasks?${params.toString()}`;
+      const data = await googleApiFetch(accountId, url);
+      if (Array.isArray(data.items)) items.push(...data.items);
+      pageToken = data.nextPageToken || '';
+      pages += 1;
+    } while (pageToken && pages < 10);
     return items
       .filter(it => it && !it.deleted && String(it.title || '').trim())
       .map(it => ({
@@ -692,9 +748,21 @@ export function createGoogleClient({ clientId = '', clientSecret = '', fetchImpl
   }
 
   async function listPickedMediaItems(accountId, sessionId) {
-    const url = `https://photospicker.googleapis.com/v1/mediaItems?sessionId=${encodeURIComponent(sessionId)}&pageSize=50`;
-    const data = await googleApiFetch(accountId, url);
-    const items = Array.isArray(data.mediaItems) ? data.mediaItems : [];
+    const items = [];
+    let pageToken = '';
+    let pages = 0;
+    do {
+      const params = new URLSearchParams({
+        sessionId: String(sessionId || ''),
+        pageSize: '50'
+      });
+      if (pageToken) params.set('pageToken', pageToken);
+      const url = `https://photospicker.googleapis.com/v1/mediaItems?${params.toString()}`;
+      const data = await googleApiFetch(accountId, url);
+      if (Array.isArray(data.mediaItems)) items.push(...data.mediaItems);
+      pageToken = data.nextPageToken || '';
+      pages += 1;
+    } while (pageToken && pages < 10);
     return items
       .filter(it => it?.mediaFile?.baseUrl && String(it.type || 'PHOTO') === 'PHOTO')
       .map(it => ({

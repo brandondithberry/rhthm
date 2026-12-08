@@ -638,6 +638,37 @@
       return null;
     }
 
+    async function pullStateFromServer(onlyIfNewer = false) {
+      if (!API_BASE) return false;
+      try {
+        const res = await fetch(`${API_BASE}/state`);
+        if (res.status === 401) {
+          await fetchAuthStatus();
+          render();
+          return false;
+        }
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.state) {
+            const nextRev = Number(data.revision || 0);
+            if (onlyIfNewer && nextRev <= ui.serverRevision) return false;
+            state = normalizeState(data.state);
+            ui.serverRevision = nextRev;
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+            ui.syncStatus = 'synced';
+            render();
+            return true;
+          } else if (!onlyIfNewer) {
+            await pushStateToServer();
+          }
+        }
+      } catch (_) {
+        ui.syncStatus = 'offline';
+        updateSyncBadge();
+      }
+      return false;
+    }
+
     async function initServerSync() {
       if (!API_BASE) return;
 
@@ -658,28 +689,7 @@
         return;
       }
 
-      try {
-        const res = await fetch(`${API_BASE}/state`);
-        if (res.status === 401) {
-          await fetchAuthStatus();
-          render();
-          return;
-        }
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.state) {
-            state = normalizeState(data.state);
-            ui.serverRevision = data.revision || 0;
-            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
-            ui.syncStatus = 'synced';
-            render();
-          } else {
-            await pushStateToServer();
-          }
-        }
-      } catch (_) {
-        ui.syncStatus = 'offline';
-      }
+      await pullStateFromServer(false);
 
       if (justConnected) {
         showToast('Google account connected', 'success');
@@ -692,6 +702,14 @@
       try {
         const es = new EventSource(`${API_BASE}/events`);
         es.addEventListener('open', () => { ui.syncStatus = 'synced'; updateSyncBadge(); });
+        es.addEventListener('ready', (evt) => {
+          try {
+            const payload = JSON.parse(evt.data);
+            if (payload.revision && Number(payload.revision) > ui.serverRevision) {
+              pullStateFromServer(true).catch(() => {});
+            }
+          } catch (_) {}
+        });
         es.addEventListener('state', (evt) => {
           try {
             const payload = JSON.parse(evt.data);
@@ -707,6 +725,15 @@
         });
         es.addEventListener('error', () => { ui.syncStatus = 'reconnecting'; updateSyncBadge(); });
       } catch (_) {}
+
+      if (!window.__rhthmVisHooked) {
+        window.__rhthmVisHooked = true;
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            pullStateFromServer(true).catch(() => {});
+          }
+        });
+      }
 
       autoSyncWeatherOnLoad().catch(() => {});
     }
@@ -4324,7 +4351,7 @@
                 ${icon('filter', 'w-3.5 h-3.5')} View
               </button>
               <button type="button" data-action="open-cal-sync" class="px-3 py-2 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--h-subtle)]">
-                ${icon('refresh', 'w-3.5 h-3.5')} <span>Sync${state.icsSubscriptions.length ? ` (${state.icsSubscriptions.length})` : ''}</span>
+                ${icon('refresh', 'w-3.5 h-3.5')} <span>Sync${(state.googleCalendarLinks.length + state.icsSubscriptions.length) ? ` (${state.googleCalendarLinks.length + state.icsSubscriptions.length})` : ''}</span>
               </button>
               <button type="button" data-action="add-event" class="px-3.5 py-2 rounded-lg bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-90">
                 ${icon('plus', 'w-3.5 h-3.5')} <span>Event</span>

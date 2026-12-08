@@ -935,3 +935,99 @@ test('Recipe catalog returns 60 high-rated categorized dinners and imports idemp
     await ctx.close();
   }
 });
+
+test('Google Calendar paginates nextPageToken, includes freeBusyReader & private events, clips midnight endTime, and compacts notes', async () => {
+  const seenEventUrls = [];
+  const mockGoogleFetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith('https://oauth2.googleapis.com/token')) {
+      return new Response(JSON.stringify({ access_token: 'tok-pg', refresh_token: 'ref-pg', expires_in: 3600 }), { status: 200 });
+    }
+    if (u.startsWith('https://openidconnect.googleapis.com/v1/userinfo')) {
+      return new Response(JSON.stringify({ sub: 'g-pg1', email: 'parent@example.com', name: 'Alex' }), { status: 200 });
+    }
+    if (u.includes('/calendar/v3/users/me/calendarList')) {
+      assert.ok(!u.includes('minAccessRole=reader'), 'calendarList should include freeBusyReader calendars');
+      if (!u.includes('pageToken=')) {
+        return new Response(JSON.stringify({
+          nextPageToken: 'cal_p2',
+          items: [{ id: 'primary', summary: 'Alex Primary', primary: true, accessRole: 'owner' }]
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        items: [{ id: 'busy_cal@group.calendar.google.com', summary: 'Busy Work', accessRole: 'freeBusyReader' }]
+      }), { status: 200 });
+    }
+    if (u.includes('/calendar/v3/calendars/primary/events')) {
+      seenEventUrls.push(u);
+      const uo = new URL(u);
+      assert.equal(uo.searchParams.get('maxResults'), '2500');
+      if (!uo.searchParams.get('pageToken')) {
+        return new Response(JSON.stringify({
+          nextPageToken: 'ev_p2',
+          items: [
+            {
+              id: 'e_pg1',
+              summary: 'Late Night Deployment',
+              start: { dateTime: '2026-12-15T23:00:00-08:00' },
+              end: { dateTime: '2026-12-16T00:00:00-08:00' },
+              description: '<p>Meet on <b>Zoom</b></p> ' + 'A'.repeat(900)
+            }
+          ]
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        items: [
+          {
+            id: 'e_pg2',
+            visibility: 'private',
+            start: { dateTime: '2026-12-20T10:00:00-08:00' },
+            end: { dateTime: '2026-12-20T11:00:00-08:00' }
+          },
+          {
+            id: 'e_pg3',
+            start: { date: '2026-12-24' },
+            end: { date: '2026-12-25' }
+          }
+        ]
+      }), { status: 200 });
+    }
+    return new Response('{}', { status: 404 });
+  };
+
+  const ctx = await startTempServer({
+    googleConfig: { clientId: 'test-cid', clientSecret: 'test-secret' },
+    googleFetch: mockGoogleFetch
+  });
+  try {
+    await completeMockGoogleOAuth(ctx.baseUrl);
+    const calRes = await (await fetch(`${ctx.baseUrl}/api/google/calendars`)).json();
+    assert.equal(calRes.calendars.length, 2);
+    assert.equal(calRes.calendars[1].accessRole, 'freeBusyReader');
+
+    const connRes = await (await fetch(`${ctx.baseUrl}/api/google/calendars/connect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ calendarId: 'primary', calendarName: 'Alex Primary' })
+    })).json();
+    assert.equal(connRes.ok, true);
+    assert.equal(connRes.eventCount, 3);
+    assert.equal(seenEventUrls.length, 2);
+
+    const late = connRes.state.events.find(e => e.title === 'Late Night Deployment');
+    assert.equal(late.date, '2026-12-15');
+    assert.equal(late.endDate, undefined);
+    assert.equal(late.endTime, '23:59');
+    assert.ok(late.notes.startsWith('Meet on Zoom '));
+    assert.ok(late.notes.length <= 600);
+
+    const priv = connRes.state.events.find(e => e.googleEventId === 'e_pg2');
+    assert.equal(priv.title, 'Private Event');
+
+    const busy = connRes.state.events.find(e => e.googleEventId === 'e_pg3');
+    assert.equal(busy.title, 'Busy');
+    assert.equal(busy.allDay, true);
+  } finally {
+    await ctx.close();
+  }
+});
