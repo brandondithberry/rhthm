@@ -308,10 +308,10 @@ export function buildICSFromState(state, { includeDinners = true } = {}) {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//RHTHM Family Hub//EN',
+    'PRODID:-//RHTHM//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    `X-WR-CALNAME:${escICS(state?.settings?.familyName || 'RHTHM Family Calendar')}`
+    `X-WR-CALNAME:${escICS(state?.settings?.familyName || 'RHTHM')}`
   ];
 
   const events = Array.isArray(state?.events) ? state.events : [];

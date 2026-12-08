@@ -181,11 +181,23 @@ export async function createServer({
   allowLocalIcsForTest = false
 } = {}) {
   const photosDir = path.join(dataDir, 'photos');
-  const statePath = path.join(dataDir, 'hearth-state.json');
+  const statePath = path.join(dataDir, 'rhthm-state.json');
   await fs.mkdir(photosDir, { recursive: true });
 
   let persistedState = null;
   let revision = 0;
+
+  try {
+    await fs.access(statePath);
+  } catch {
+    try {
+      const entries = await fs.readdir(dataDir);
+      const legacy = entries.find((f) => f !== 'rhthm-state.json' && f.endsWith('-state.json') && !f.endsWith('.tmp'));
+      if (legacy) {
+        await fs.rename(path.join(dataDir, legacy), statePath);
+      }
+    } catch {}
+  }
 
   try {
     const raw = await fs.readFile(statePath, 'utf8');
@@ -332,7 +344,7 @@ export async function createServer({
 
       if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
         let html = await fs.readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
-        const injection = `<link rel="stylesheet" href="/theme.css" />\n  <link rel="manifest" href="/manifest.json" />\n  <script>window.__HEARTH_API_BASE__="/api";</script>\n</head>`;
+        const injection = `<link rel="stylesheet" href="/theme.css" />\n  <link rel="manifest" href="/manifest.json" />\n  <script>window.__RHTHM_API_BASE__="/api";</script>\n</head>`;
         html = html.replace('</head>', injection);
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
         res.end(html);
@@ -371,7 +383,7 @@ export async function createServer({
           return;
         }
         persistedState = nextState;
-        const clientId = String(req.headers['x-hearth-client'] || '');
+        const clientId = String(req.headers['x-rhthm-client'] || '');
         await saveAndBroadcast(clientId);
         sendJson(res, 200, { ok: true, revision });
         return;
@@ -397,7 +409,7 @@ export async function createServer({
         const ics = buildICSFromState(persistedState || {}, { includeDinners });
         res.writeHead(200, {
           'Content-Type': 'text/calendar; charset=utf-8',
-          'Content-Disposition': 'attachment; filename="rhthm-family-calendar.ics"'
+          'Content-Disposition': 'attachment; filename="rhthm-calendar.ics"'
         });
         res.end(ics);
         return;
@@ -492,7 +504,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const dataDir = process.env.DATA_DIR || path.join(__dirname, 'data');
   const srv = await createServer({ dataDir });
   srv.listen(port, '0.0.0.0', () => {
-    console.log(`RHTHM Family Hub running at http://0.0.0.0:${port}`);
+    console.log(`RHTHM running at http://0.0.0.0:${port}`);
   });
   const shutdown = () => {
     srv.close(() => process.exit(0));

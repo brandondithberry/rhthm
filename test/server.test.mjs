@@ -8,7 +8,7 @@ import { createServer } from '../server.mjs';
 import { parseICS } from '../ics.mjs';
 
 async function startTempServer(opts = {}) {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'hearth-test-'));
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'rhthm-test-'));
   const server = await createServer({ dataDir: tmpDir, autoSyncMs: 0, ...opts });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
@@ -30,7 +30,9 @@ test('serves index.html with injected theme.css and API base', async () => {
     assert.equal(res.status, 200);
     const html = await res.text();
     assert.match(html, /href="\/theme\.css"/);
-    assert.match(html, /window\.__HEARTH_API_BASE__="\/api"/);
+    assert.match(html, /window\.__RHTHM_API_BASE__="\/api"/);
+    assert.match(html, /<title>RHTHM<\/title>/);
+    assert.doesNotMatch(html, /hearth|family hub/i);
 
     const cssRes = await fetch(`${ctx.baseUrl}/theme.css`);
     assert.equal(cssRes.status, 200);
@@ -67,7 +69,7 @@ test('persists state atomically, increments revision, exports .ics with dinners,
 
     const putRes = await fetch(`${ctx.baseUrl}/api/state`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'X-Hearth-Client': 'tab-1' },
+      headers: { 'Content-Type': 'application/json', 'X-RHTHM-Client': 'tab-1' },
       body: JSON.stringify({ state: sampleState })
     });
     assert.equal(putRes.status, 200);
@@ -113,7 +115,7 @@ test('uploads and serves photos securely while blocking path traversal', async (
     assert.equal(imgRes.status, 200);
     assert.equal(imgRes.headers.get('content-type'), 'image/png');
 
-    const badRes = await fetch(`${ctx.baseUrl}/api/photos/..%2Fhearth-state.json`);
+    const badRes = await fetch(`${ctx.baseUrl}/api/photos/..%2Frhthm-state.json`);
     assert.equal(badRes.status, 400);
   } finally {
     await ctx.close();
@@ -287,5 +289,38 @@ test('syncs, re-syncs without duplicates, syncs-all, and disconnects external ca
   } finally {
     await ctx.close();
     await new Promise(resolve => mockFeed.close(resolve));
+  }
+});
+
+test('migrates legacy *-state.json file to rhthm-state.json without losing revision or data', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'rhthm-mig-'));
+  const legacyPath = path.join(tmpDir, 'legacy-state.json');
+  await fs.writeFile(legacyPath, JSON.stringify({
+    revision: 15,
+    state: {
+      settings: { familyName: 'Migrated Family', timeZone: 'America/Los_Angeles' },
+      events: [{ id: 'ev_1', title: 'Existing Event', date: '2026-12-10' }]
+    }
+  }), 'utf8');
+
+  const server = await createServer({ dataDir: tmpDir, autoSyncMs: 0 });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const res = await fetch(`${baseUrl}/api/state`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.revision, 15);
+    assert.equal(data.state.settings.familyName, 'Migrated Family');
+    assert.equal(data.state.events.length, 1);
+
+    const files = await fs.readdir(tmpDir);
+    assert.ok(files.includes('rhthm-state.json'), 'rhthm-state.json should exist after migration');
+    assert.ok(!files.includes('legacy-state.json'), 'legacy-state.json should be renamed away');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
