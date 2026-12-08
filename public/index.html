@@ -214,9 +214,25 @@ Steps:
         gamepad: '<line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/>',
         award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>',
         refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
-        copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>'
+        copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+        cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+        cloudSun: '<path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>',
+        cloudRain: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/>',
+        cloudSnow: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M8 15h.01"/><path d="M8 19h.01"/><path d="M12 17h.01"/><path d="M12 21h.01"/><path d="M16 15h.01"/><path d="M16 19h.01"/>',
+        cloudFog: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 17H7"/><path d="M17 21H9"/>',
+        cloudLightning: '<path d="M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973"/><path d="m13 12-3 5h4l-3 5"/>',
+        locate: '<line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/>',
+        droplet: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
+        wind: '<path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/>'
       };
       return `<svg class="${cls} shrink-0 inline-block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ''}</svg>`;
+    }
+
+    function weatherIconCls(iconName) {
+      if (iconName === 'sun' || iconName === 'cloudSun') return 'text-[var(--h-warning)]';
+      if (iconName === 'cloudRain' || iconName === 'cloudSnow') return 'text-[#3268B8]';
+      if (iconName === 'cloudLightning') return 'text-[var(--h-accent)]';
+      return 'text-[var(--h-muted)]';
     }
 
     function brandLogo(sizeCls = 'w-8 h-8') {
@@ -736,6 +752,28 @@ Steps:
         settings: {
           familyName: 'The Parker Family',
           weatherNote: '58°F · Sunny',
+          weather: {
+            mode: 'manual',
+            units: 'fahrenheit',
+            unitSymbol: '°F',
+            windUnit: 'mph',
+            locationName: '',
+            lat: null,
+            lon: null,
+            temp: null,
+            feelsLike: null,
+            humidity: null,
+            windSpeed: null,
+            condition: '',
+            icon: 'sun',
+            high: null,
+            low: null,
+            precipChance: 0,
+            daily: [],
+            syncedAt: null,
+            syncedDisplay: '',
+            source: null
+          },
           timeZone: (typeof Intl !== 'undefined' && Intl.DateTimeFormat().resolvedOptions().timeZone) || 'America/Los_Angeles',
           pin: '1234',
           parentLock: false,
@@ -842,7 +880,14 @@ Steps:
       const merged = {
         ...base,
         ...s,
-        settings: { ...base.settings, ...(s.settings || {}) },
+        settings: {
+          ...base.settings,
+          ...(s.settings || {}),
+          weather: {
+            ...base.settings.weather,
+            ...((s.settings && s.settings.weather) || {})
+          }
+        },
         members: Array.isArray(s.members) && s.members.length ? s.members : base.members,
         events: Array.isArray(s.events) ? s.events : [],
         recipes: Array.isArray(s.recipes) ? s.recipes : [],
@@ -857,6 +902,34 @@ Steps:
         icsSubscriptions: Array.isArray(s.icsSubscriptions) ? s.icsSubscriptions : []
       };
       return merged;
+    }
+
+    function getWeatherBadgeInfo() {
+      const w = state.settings.weather;
+      if (w && w.mode === 'live' && typeof w.temp === 'number' && !Number.isNaN(w.temp)) {
+        const unit = w.unitSymbol || (w.units === 'celsius' ? '°C' : '°F');
+        const cond = w.condition || 'Clear';
+        const cityShort = (w.locationName || '').split(',')[0].trim();
+        const iconName = w.icon || 'sun';
+        return {
+          iconName,
+          iconColor: weatherIconCls(iconName),
+          label: `${Math.round(w.temp)}${unit} · ${cond}`,
+          cityShort,
+          shortLabel: `${Math.round(w.temp)}°`,
+          title: `${w.locationName || 'Local Weather'} — ${cond}, High ${w.high}${unit} / Low ${w.low}${unit}${w.syncedDisplay ? ' (Updated ' + w.syncedDisplay + ')' : ''}`,
+          isLive: true
+        };
+      }
+      return {
+        iconName: 'sun',
+        iconColor: weatherIconCls('sun'),
+        label: state.settings.weatherNote || 'Set weather',
+        cityShort: '',
+        shortLabel: (state.settings.weatherNote || '').match(/-?\d+\s*°[FC]?/)?.[0]?.replace(/\s+/g, '') || 'Weather',
+        title: 'Click to sync live local weather',
+        isLive: false
+      };
     }
 
     let saveTimer = null;
@@ -928,6 +1001,102 @@ Steps:
         });
         es.addEventListener('error', () => { ui.syncStatus = 'reconnecting'; updateSyncBadge(); });
       } catch (_) {}
+
+      autoSyncWeatherOnLoad().catch(() => {});
+    }
+
+    async function syncWeatherFromServer(payload) {
+      if (!API_BASE) throw new Error('Live weather sync requires the hosted RHTHM server');
+      const res = await fetch(`${API_BASE}/weather/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload || {})
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Weather sync failed');
+      }
+      if (data.ok && data.state) {
+        state = normalizeState(data.state);
+        ui.serverRevision = data.revision || ui.serverRevision;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+        render();
+      }
+      return data;
+    }
+
+    async function syncWeatherFromCoords({ lat, lon, locationName = '', units, source = 'gps' }) {
+      const data = await syncWeatherFromServer({ lat, lon, locationName, units, source });
+      return data.weather || state.settings.weather;
+    }
+
+    function getBrowserGeolocation() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+          reject(new Error('Location services unavailable in this browser'));
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: false,
+          timeout: 10000,
+          maximumAge: 300000
+        });
+      });
+    }
+
+    async function syncCurrentLocationWeather({ interactive = false } = {}) {
+      if (!API_BASE) {
+        if (interactive) showToast('Live weather sync requires the hosted RHTHM server', 'error');
+        return null;
+      }
+      try {
+        const pos = await getBrowserGeolocation();
+        const weather = await syncWeatherFromCoords({
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude,
+          source: 'gps'
+        });
+        if (interactive) {
+          showToast(`Weather synced · ${weather?.locationName || 'Current location'}`, 'success');
+        }
+        return weather;
+      } catch (err) {
+        if (interactive) {
+          if (err && err.code === 1) {
+            showToast('Location permission blocked — use Auto-Detect or search your city', 'error');
+          } else {
+            showToast(err?.message || 'Could not read GPS location — try Auto-Detect or search', 'error');
+          }
+        }
+        return null;
+      }
+    }
+
+    async function autoSyncWeatherOnLoad() {
+      if (!API_BASE) return;
+      const w = state.settings.weather;
+      const stale = !w || w.mode !== 'live' || !w.syncedAt || (Date.now() - new Date(w.syncedAt).getTime() > 20 * 60 * 1000);
+      if (!stale) return;
+
+      if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+        try {
+          const perm = await navigator.permissions.query({ name: 'geolocation' });
+          if (perm && perm.state === 'granted') {
+            const res = await syncCurrentLocationWeather({ interactive: false });
+            if (res) return;
+          }
+        } catch (_) {}
+      }
+
+      if (!w || w.mode !== 'live') {
+        try {
+          await syncWeatherFromServer({ autoDetect: true, silent: true, source: 'ip' });
+        } catch (_) {}
+      } else if (Number.isFinite(Number(w.lat)) && Number.isFinite(Number(w.lon))) {
+        try {
+          await syncWeatherFromServer({ silent: true, source: w.source || 'refresh' });
+        } catch (_) {}
+      }
     }
 
     function updateSyncBadge() {
@@ -2374,6 +2543,267 @@ Steps:
       });
     }
 
+    function openWeatherModal() {
+      let searchResults = [];
+      let searchStatus = '';
+      let busyBtn = '';
+
+      const renderWeatherModal = () => {
+        const w = state.settings.weather || {};
+        const isLive = w.mode === 'live' && typeof w.temp === 'number';
+        const curUnits = w.units === 'celsius' ? 'celsius' : 'fahrenheit';
+        const unitSym = w.unitSymbol || (curUnits === 'celsius' ? '°C' : '°F');
+        const sourceLabels = { gps: 'Current GPS', ip: 'Auto-detected', search: 'Saved city', refresh: 'Synced' };
+        const sourceTag = sourceLabels[w.source] || 'Live';
+
+        openModal({
+          title: 'Local Weather',
+          maxWidth: 'max-w-lg',
+          body: `
+            <div class="space-y-5">
+              ${isLive ? `
+                <div class="p-4 rounded-2xl border border-[var(--h-border)] bg-[var(--h-subtle)]/70 space-y-3">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-sm font-semibold text-[var(--h-ink)]">${esc(w.locationName || 'Current Location')}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[11px] font-medium h-chip-soft">${esc(sourceTag)}</span>
+                      </div>
+                      <div class="text-xs text-[var(--h-muted)] mt-0.5">${w.syncedDisplay ? `Updated ${esc(w.syncedDisplay)}` : 'Live Open-Meteo feed'}</div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <div class="inline-flex rounded-lg border border-[var(--h-border-strong)] bg-[var(--h-surface)] p-0.5 text-xs">
+                        <button type="button" data-weather-unit="fahrenheit" class="px-2 py-1 rounded-md font-medium ${curUnits === 'fahrenheit' ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)]' : 'text-[var(--h-muted)] hover:text-[var(--h-ink)]'}">°F</button>
+                        <button type="button" data-weather-unit="celsius" class="px-2 py-1 rounded-md font-medium ${curUnits === 'celsius' ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)]' : 'text-[var(--h-muted)] hover:text-[var(--h-ink)]'}">°C</button>
+                      </div>
+                      <button type="button" id="weather-refresh-btn" ${busyBtn ? 'disabled' : ''} class="p-2 rounded-lg border border-[var(--h-border-strong)] bg-[var(--h-surface)] text-[var(--h-ink)] hover:bg-[var(--h-hover)] disabled:opacity-50" aria-label="Refresh forecast">
+                        ${icon('refresh', 'w-3.5 h-3.5' + (busyBtn === 'refresh' ? ' animate-spin' : ''))}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-4 pt-1">
+                    <div class="flex items-center gap-3">
+                      ${icon(w.icon || 'sun', 'w-9 h-9 ' + weatherIconCls(w.icon || 'sun'))}
+                      <div>
+                        <div class="text-3xl font-semibold tracking-[-0.03em] tabular-nums text-[var(--h-ink)] leading-none">${Math.round(w.temp)}${esc(unitSym)}</div>
+                        <div class="text-xs font-medium text-[var(--h-muted)] mt-1">${esc(w.condition || 'Clear')}</div>
+                      </div>
+                    </div>
+                    <div class="text-right text-xs text-[var(--h-muted)] space-y-1 tabular-nums">
+                      <div class="font-medium text-[var(--h-ink)]">H ${Math.round(w.high ?? w.temp)}° · L ${Math.round(w.low ?? w.temp)}°</div>
+                      <div>Feels like ${Math.round(w.feelsLike ?? w.temp)}${esc(unitSym)}</div>
+                      <div class="inline-flex items-center justify-end gap-2.5">
+                        <span class="inline-flex items-center gap-1">${icon('droplet', 'w-3 h-3')} ${Math.round(w.humidity ?? 0)}%</span>
+                        <span class="inline-flex items-center gap-1">${icon('wind', 'w-3 h-3')} ${Math.round(w.windSpeed ?? 0)} ${esc(w.windUnit || 'mph')}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ` : `
+                <div class="p-4 rounded-2xl border border-[var(--h-border)] bg-[var(--h-subtle)]/70 flex items-center justify-between gap-3">
+                  <div>
+                    <div class="text-sm font-semibold text-[var(--h-ink)]">Sync Real-Time Local Weather</div>
+                    <div class="text-xs text-[var(--h-muted)] mt-0.5">Use your device location, auto-detect, or pick any city to show live conditions and the 7-day forecast.</div>
+                  </div>
+                  ${icon('sun', 'w-7 h-7 text-[var(--h-warning)] shrink-0')}
+                </div>
+              `}
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button type="button" id="weather-gps-btn" ${busyBtn ? 'disabled' : ''} class="px-3.5 py-2.5 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-xs font-medium inline-flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-50">
+                  ${icon('locate', 'w-4 h-4')}
+                  <span>${busyBtn === 'gps' ? 'Locating...' : 'Use Current Location'}</span>
+                </button>
+                <button type="button" id="weather-ip-btn" ${busyBtn ? 'disabled' : ''} class="px-3.5 py-2.5 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-surface)] text-xs font-medium inline-flex items-center justify-center gap-2 hover:bg-[var(--h-subtle)] disabled:opacity-50">
+                  ${icon('refresh', 'w-3.5 h-3.5' + (busyBtn === 'ip' ? ' animate-spin' : ''))}
+                  <span>${busyBtn === 'ip' ? 'Detecting...' : 'Auto-Detect by IP'}</span>
+                </button>
+              </div>
+
+              ${isLive && Array.isArray(w.daily) && w.daily.length ? `
+                <div class="space-y-2">
+                  <div class="text-xs font-medium text-[var(--h-muted)]">7-Day Forecast</div>
+                  <div class="grid grid-cols-7 gap-1.5">
+                    ${w.daily.slice(0, 7).map((d, idx) => {
+                      const dt = parseLocalDate(d.date);
+                      const lbl = idx === 0 ? 'Today' : dt.toLocaleDateString(undefined, { weekday: 'short' });
+                      return `
+                        <div class="p-2 rounded-xl border border-[var(--h-border)] bg-[var(--h-surface)] flex flex-col items-center text-center gap-1">
+                          <span class="text-[11px] font-medium ${idx === 0 ? 'text-[var(--h-accent)]' : 'text-[var(--h-muted)]'}">${esc(lbl)}</span>
+                          ${icon(d.icon || 'sun', 'w-4 h-4 my-0.5 ' + weatherIconCls(d.icon || 'sun'))}
+                          <div class="text-xs font-semibold tabular-nums text-[var(--h-ink)]">${Math.round(d.high)}°</div>
+                          <div class="text-[11px] tabular-nums text-[var(--h-faint)]">${Math.round(d.low)}°</div>
+                          ${d.precipChance >= 20 ? `<div class="text-[10px] tabular-nums text-[#3268B8] font-medium">${d.precipChance}%</div>` : ''}
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              ` : ''}
+
+              <div class="space-y-2 border-t border-[var(--h-border)] pt-4">
+                <label class="block text-xs font-medium text-[var(--h-muted)]">Or Search City / ZIP</label>
+                <form id="weather-search-form" class="flex gap-2">
+                  <input id="weather-search-input" type="text" placeholder="City, State or ZIP (e.g. Seattle or 94107)"
+                    class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
+                  <button type="submit" ${busyBtn ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-surface)] text-xs font-medium hover:bg-[var(--h-subtle)] disabled:opacity-50">
+                    ${busyBtn === 'search' ? 'Searching...' : 'Search'}
+                  </button>
+                </form>
+                ${searchStatus ? `<div class="text-xs text-[var(--h-muted)]">${esc(searchStatus)}</div>` : ''}
+                ${searchResults.length ? `
+                  <div class="divide-y divide-[var(--h-border)] border border-[var(--h-border)] rounded-xl overflow-hidden max-h-44 overflow-y-auto">
+                    ${searchResults.map((r, i) => `
+                      <button type="button" data-pick-loc="${i}" class="w-full text-left px-3 py-2 bg-[var(--h-surface)] hover:bg-[var(--h-subtle)] flex items-center justify-between gap-2 text-xs">
+                        <span class="font-medium text-[var(--h-ink)]">${esc(r.displayName || r.name)}</span>
+                        <span class="text-[var(--h-faint)] shrink-0">${esc(r.timezone || '')}</span>
+                      </button>
+                    `).join('')}
+                  </div>
+                ` : ''}
+              </div>
+
+              <form id="weather-form" class="space-y-2 border-t border-[var(--h-border)] pt-4">
+                <label class="block text-xs font-medium text-[var(--h-muted)]">Manual Weather / Status Note</label>
+                <div class="flex gap-2">
+                  <input id="weather-in" value="${esc(state.settings.weatherNote)}" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
+                  <button type="submit" class="px-3.5 py-2 rounded-xl border border-[var(--h-border-strong)] text-xs font-medium hover:bg-[var(--h-subtle)]">Save Note</button>
+                </div>
+              </form>
+            </div>
+          `,
+          onMount: () => {
+            document.getElementById('weather-gps-btn')?.addEventListener('click', async () => {
+              busyBtn = 'gps';
+              renderWeatherModal();
+              await syncCurrentLocationWeather({ interactive: true });
+              busyBtn = '';
+              renderWeatherModal();
+            });
+
+            document.getElementById('weather-ip-btn')?.addEventListener('click', async () => {
+              if (!API_BASE) {
+                showToast('Auto-detect requires the hosted RHTHM server', 'error');
+                return;
+              }
+              busyBtn = 'ip';
+              renderWeatherModal();
+              try {
+                const res = await syncWeatherFromServer({ autoDetect: true, source: 'ip' });
+                showToast(`Detected ${res.weather?.locationName || 'location'}`, 'success');
+              } catch (err) {
+                showToast(err.message || 'Auto-detect failed', 'error');
+              }
+              busyBtn = '';
+              renderWeatherModal();
+            });
+
+            document.getElementById('weather-refresh-btn')?.addEventListener('click', async () => {
+              if (!API_BASE) return;
+              busyBtn = 'refresh';
+              renderWeatherModal();
+              try {
+                await syncWeatherFromServer({ source: state.settings.weather?.source || 'refresh' });
+                showToast('Weather refreshed', 'success');
+              } catch (err) {
+                showToast(err.message || 'Refresh failed', 'error');
+              }
+              busyBtn = '';
+              renderWeatherModal();
+            });
+
+            document.querySelectorAll('[data-weather-unit]').forEach(btn => {
+              btn.addEventListener('click', async () => {
+                const nextUnits = btn.dataset.weatherUnit;
+                if (!API_BASE || state.settings.weather?.units === nextUnits) return;
+                busyBtn = 'refresh';
+                renderWeatherModal();
+                try {
+                  await syncWeatherFromServer({
+                    units: nextUnits,
+                    source: state.settings.weather?.source || 'refresh'
+                  });
+                } catch (err) {
+                  showToast(err.message || 'Could not switch units', 'error');
+                }
+                busyBtn = '';
+                renderWeatherModal();
+              });
+            });
+
+            document.getElementById('weather-search-form')?.addEventListener('submit', async (e) => {
+              e.preventDefault();
+              const q = document.getElementById('weather-search-input')?.value.trim() || '';
+              if (q.length < 2) {
+                searchStatus = 'Enter at least 2 characters';
+                renderWeatherModal();
+                return;
+              }
+              if (!API_BASE) {
+                searchStatus = 'City search requires the hosted RHTHM server';
+                renderWeatherModal();
+                return;
+              }
+              busyBtn = 'search';
+              searchStatus = '';
+              renderWeatherModal();
+              try {
+                const res = await fetch(`${API_BASE}/weather/search?q=${encodeURIComponent(q)}`);
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Search failed');
+                searchResults = data.results || [];
+                searchStatus = searchResults.length ? '' : 'No matching locations found';
+              } catch (err) {
+                searchResults = [];
+                searchStatus = err.message || 'Search failed';
+              }
+              busyBtn = '';
+              renderWeatherModal();
+            });
+
+            document.querySelectorAll('[data-pick-loc]').forEach(btn => {
+              btn.addEventListener('click', async () => {
+                const pick = searchResults[Number(btn.dataset.pickLoc)];
+                if (!pick) return;
+                busyBtn = 'search';
+                renderWeatherModal();
+                try {
+                  await syncWeatherFromCoords({
+                    lat: pick.lat,
+                    lon: pick.lon,
+                    locationName: pick.displayName || pick.name,
+                    source: 'search'
+                  });
+                  searchResults = [];
+                  searchStatus = '';
+                  showToast(`Weather synced · ${pick.displayName || pick.name}`, 'success');
+                } catch (err) {
+                  showToast(err.message || 'Could not load forecast', 'error');
+                }
+                busyBtn = '';
+                renderWeatherModal();
+              });
+            });
+
+            document.getElementById('weather-form')?.addEventListener('submit', (e) => {
+              e.preventDefault();
+              const val = document.getElementById('weather-in').value.trim() || 'Home';
+              state.settings.weatherNote = val;
+              if (!state.settings.weather || typeof state.settings.weather !== 'object') state.settings.weather = {};
+              state.settings.weather.mode = 'manual';
+              commitState();
+              closeModal();
+              render();
+              showToast('Weather note saved');
+            });
+          }
+        });
+      };
+
+      renderWeatherModal();
+    }
+
     function openSettingsModal() {
       requireParentPin(() => {
         openModal({
@@ -2389,7 +2819,10 @@ Steps:
                       class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
                   </div>
                   <div>
-                    <label class="block text-xs font-medium text-[var(--h-muted)] mb-1">Weather / Status</label>
+                    <div class="flex items-center justify-between mb-1">
+                      <label class="block text-xs font-medium text-[var(--h-muted)]">Weather / Status</label>
+                      <button type="button" id="open-weather-from-settings" class="text-[11px] font-medium text-[var(--h-accent)] hover:underline">Sync live</button>
+                    </div>
                     <input id="set-weather" value="${esc(state.settings.weatherNote)}"
                       class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
                   </div>
@@ -2490,10 +2923,19 @@ Steps:
             </div>
           `,
           onMount: () => {
+            document.getElementById('open-weather-from-settings')?.addEventListener('click', () => {
+              closeModal();
+              openWeatherModal();
+            });
+
             document.getElementById('settings-form').addEventListener('submit', (e) => {
               e.preventDefault();
               state.settings.familyName = document.getElementById('set-name').value.trim() || 'Our Family';
-              state.settings.weatherNote = document.getElementById('set-weather').value.trim();
+              const nextNote = document.getElementById('set-weather').value.trim();
+              if (nextNote !== (state.settings.weatherNote || '')) {
+                state.settings.weatherNote = nextNote;
+                if (state.settings.weather) state.settings.weather.mode = 'manual';
+              }
               state.settings.timeZone = document.getElementById('set-tz').value.trim() || 'America/Los_Angeles';
               state.settings.firstDay = document.getElementById('set-firstday').value;
               state.settings.timeFormat = document.getElementById('set-clock').value;
@@ -3169,8 +3611,14 @@ Steps:
               <div class="text-xs text-[var(--h-muted)] truncate">${esc(state.settings.familyName)}</div>
             </div>
           </div>
-          <div class="flex items-center gap-1.5">
-            <span id="live-clock-mobile" class="text-xs font-medium text-[var(--h-muted)] tabular-nums mr-1"></span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span id="live-clock-mobile" class="text-xs font-medium text-[var(--h-muted)] tabular-nums mr-0.5"></span>
+            ${(() => {
+              const wb = getWeatherBadgeInfo();
+              return `<button type="button" data-action="edit-weather" title="${esc(wb.title)}" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-xs font-medium text-[var(--h-muted)] hover:text-[var(--h-ink)] shrink-0">
+                ${icon(wb.iconName, 'w-3.5 h-3.5 ' + wb.iconColor)}<span class="tabular-nums">${esc(wb.shortLabel)}</span>
+              </button>`;
+            })()}
             <button type="button" data-action="open-timer" class="p-2 rounded-lg border border-[var(--h-border)] text-[var(--h-ink)] bg-[var(--h-surface)]" aria-label="Open timer">
               ${icon('timer', 'w-4 h-4')}
             </button>
@@ -3302,9 +3750,16 @@ Steps:
 
             <div class="flex items-center gap-2">
               <span id="live-clock-desktop" class="hidden md:inline text-sm font-medium text-[var(--h-muted)] tabular-nums"></span>
-              <button type="button" data-action="edit-weather" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-xs font-medium text-[var(--h-muted)] hover:text-[var(--h-ink)]">
-                ${icon('sun', 'w-3.5 h-3.5 text-[var(--h-warning)]')} <span>${esc(state.settings.weatherNote)}</span>
-              </button>
+              ${(() => {
+                const wb = getWeatherBadgeInfo();
+                return `
+                  <button type="button" data-action="edit-weather" title="${esc(wb.title)}" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-xs font-medium text-[var(--h-ink)] hover:bg-[var(--h-subtle)]">
+                    ${icon(wb.iconName, 'w-3.5 h-3.5 ' + wb.iconColor)}
+                    <span class="tabular-nums">${esc(wb.label)}</span>
+                    ${wb.cityShort ? `<span class="hidden lg:inline text-[var(--h-muted)]">· ${esc(wb.cityShort)}</span>` : ''}
+                  </button>
+                `;
+              })()}
               <button type="button" data-action="toggle-mobile-filters" class="sm:hidden px-2.5 py-2 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-xs font-medium inline-flex items-center gap-1">
                 ${icon('filter', 'w-3.5 h-3.5')} View
               </button>
@@ -3372,6 +3827,13 @@ Steps:
       const today = toLocalISODate(new Date());
       const start = getStartOfWeek(ui.focusDate, state.settings.firstDay);
       const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+      const weatherDays = new Map();
+      const w = state.settings.weather;
+      if (w?.mode === 'live' && Array.isArray(w.daily)) {
+        for (const df of w.daily) {
+          if (df?.date) weatherDays.set(df.date, df);
+        }
+      }
 
       return `
         <div class="rounded-2xl border border-[var(--h-border)] bg-[var(--h-surface)] overflow-hidden">
@@ -3381,6 +3843,7 @@ Steps:
               const isToday = iso === today;
               const dayName = dt.toLocaleDateString(undefined, { weekday: 'short' }).toUpperCase();
               const dayNum = dt.getDate();
+              const df = weatherDays.get(iso);
               const evs = getEventsForDate(iso);
               const dinnerPlan = state.mealPlans[`${iso}_dinner`];
               const dinnerRec = dinnerPlan?.recipeId ? state.recipes.find(r => r.id === dinnerPlan.recipeId) : null;
@@ -3389,14 +3852,22 @@ Steps:
               return `
                 <div class="flex flex-col lg:min-h-[420px]">
                   <!-- Day Header -->
-                  <div class="px-3 py-2.5 flex items-center justify-between border-b border-[var(--h-border)] ${isToday ? 'bg-[#FAFAF8]' : ''}">
-                    <div class="flex items-center gap-2">
+                  <div class="px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-1 border-b border-[var(--h-border)] ${isToday ? 'bg-[#FAFAF8]' : ''}">
+                    <div class="flex items-center gap-1.5 min-w-0">
                       <span class="text-xs font-medium tracking-[0.04em] ${isToday ? 'text-[var(--h-accent)]' : 'text-[var(--h-muted)]'}">${esc(dayName)}</span>
-                      <span class="w-6 h-6 rounded-full text-xs font-semibold tabular-nums flex items-center justify-center ${isToday ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)]' : 'text-[var(--h-ink)]'}">${dayNum}</span>
+                      <span class="w-6 h-6 rounded-full text-xs font-semibold tabular-nums flex items-center justify-center shrink-0 ${isToday ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)]' : 'text-[var(--h-ink)]'}">${dayNum}</span>
                     </div>
-                    <button type="button" data-add-event-date="${iso}" class="p-1 rounded-md text-[var(--h-faint)] hover:text-[var(--h-ink)] hover:bg-[var(--h-subtle)]" aria-label="Add event on ${iso}">
-                      ${icon('plus', 'w-3.5 h-3.5')}
-                    </button>
+                    <div class="flex items-center gap-1 shrink-0">
+                      ${df ? `
+                        <span title="${esc(df.condition || '')} · High ${Math.round(df.high)}° / Low ${Math.round(df.low)}°${df.precipChance ? ' · ' + df.precipChance + '% precip' : ''}" class="inline-flex items-center gap-1 text-[11px]">
+                          ${icon(df.icon || 'sun', 'w-3.5 h-3.5 ' + weatherIconCls(df.icon || 'sun'))}
+                          <span><span class="tabular-nums font-medium text-[var(--h-ink)]">${Math.round(df.high)}°</span><span class="tabular-nums text-[var(--h-faint)]">/${Math.round(df.low)}°</span></span>
+                        </span>
+                      ` : ''}
+                      <button type="button" data-add-event-date="${iso}" class="p-1 rounded-md text-[var(--h-faint)] hover:text-[var(--h-ink)] hover:bg-[var(--h-subtle)]" aria-label="Add event on ${iso}">
+                        ${icon('plus', 'w-3.5 h-3.5')}
+                      </button>
+                    </div>
                   </div>
 
                   <!-- Unified Dinner Lane (wraps cleanly, zero awkward truncation) -->
@@ -4371,6 +4842,7 @@ Steps:
       const dinnerTitle = dinnerRec ? dinnerRec.title : (dinnerPlan?.customTitle || 'Unplanned');
       const todaysChores = state.chores.filter(c => !c.upForGrabs && getChoreAppliesToDate(c, today));
       const doneChores = todaysChores.filter(c => isChoreDoneOn(c, today)).length;
+      const wb = getWeatherBadgeInfo();
 
       return `
         <div class="fixed inset-0 z-50 bg-neutral-950 text-white overflow-hidden select-none">
@@ -4393,7 +4865,13 @@ Steps:
           <div class="absolute bottom-5 inset-x-5 p-4 sm:p-5 rounded-2xl bg-black/50 backdrop-blur-md border border-white/15 flex flex-wrap items-center justify-between gap-4">
             <div>
               <div id="pf-clock" class="text-3xl sm:text-5xl font-semibold tabular-nums tracking-[-0.03em]"></div>
-              <div id="pf-date" class="text-xs sm:text-sm text-white/80 mt-0.5"></div>
+              <div class="flex flex-wrap items-center gap-2.5 mt-1">
+                <div id="pf-date" class="text-xs sm:text-sm text-white/80"></div>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-xs text-white/95 tabular-nums">
+                  ${icon(wb.iconName, 'w-3.5 h-3.5')}
+                  <span>${esc(wb.label)}${wb.cityShort ? ' · ' + esc(wb.cityShort) : ''}</span>
+                </span>
+              </div>
             </div>
             <div class="flex flex-wrap gap-3 text-xs sm:text-sm">
               <div class="px-3.5 py-2 rounded-xl bg-white/10">
@@ -4451,30 +4929,7 @@ Steps:
           else if (act === 'close-more-sheet') { ui.showMoreSheet = false; render(); }
           else if (act === 'add-event') openEventModal(null, ui.focusDate);
           else if (act === 'toggle-mobile-filters') { ui.showMobileFilters = !ui.showMobileFilters; render(); }
-          else if (act === 'edit-weather') {
-            openModal({
-              title: 'Weather & Home Status',
-              maxWidth: 'max-w-sm',
-              body: `
-                <form id="weather-form" class="space-y-4">
-                  <input id="weather-in" value="${esc(state.settings.weatherNote)}" class="w-full px-3 py-2 rounded-xl border border-[var(--h-border-strong)] bg-[var(--h-bg)] text-sm" />
-                  <div class="flex justify-end gap-2">
-                    <button type="button" data-close-modal class="px-4 py-2 rounded-xl border border-[var(--h-border-strong)] text-sm">Cancel</button>
-                    <button type="submit" class="px-4 py-2 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-sm font-medium">Update</button>
-                  </div>
-                </form>
-              `,
-              onMount: () => {
-                document.getElementById('weather-form').addEventListener('submit', (e) => {
-                  e.preventDefault();
-                  state.settings.weatherNote = document.getElementById('weather-in').value.trim() || 'Home';
-                  commitState();
-                  closeModal();
-                  render();
-                });
-              }
-            });
-          }
+          else if (act === 'edit-weather') openWeatherModal();
           else if (act === 'add-note') {
             openModal({
               title: 'Pin Note',

@@ -6,10 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { createServer } from '../server.mjs';
 import { parseICS } from '../ics.mjs';
+import { describeWeatherCode, formatLocationName, extractClientIP } from '../weather.mjs';
 
 async function startTempServer(opts = {}) {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'rhthm-test-'));
-  const server = await createServer({ dataDir: tmpDir, autoSyncMs: 0, ...opts });
+  const server = await createServer({ dataDir: tmpDir, autoSyncMs: 0, weatherAutoSyncMs: 0, ...opts });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
   const baseUrl = `http://127.0.0.1:${addr.port}`;
@@ -322,5 +323,132 @@ test('migrates legacy *-state.json file to rhthm-state.json without losing revis
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('weather helpers map WMO codes, format locations, and extract public client IPs', () => {
+  assert.deepEqual(describeWeatherCode(0, 1), { label: 'Sunny', icon: 'sun' });
+  assert.deepEqual(describeWeatherCode(0, 0), { label: 'Clear', icon: 'moon' });
+  assert.deepEqual(describeWeatherCode(63, 1), { label: 'Rain', icon: 'cloudRain' });
+  assert.deepEqual(describeWeatherCode(95, 1), { label: 'Thunderstorm', icon: 'cloudLightning' });
+
+  assert.equal(formatLocationName({ city: 'San Francisco', region: 'California', countryCode: 'US' }), 'San Francisco, CA');
+  assert.equal(formatLocationName({ city: 'London', region: 'England', countryCode: 'GB' }), 'London, GB');
+
+  assert.equal(extractClientIP({ headers: { 'x-forwarded-for': '8.8.8.8, 10.0.0.1' }, socket: {} }), '8.8.8.8');
+  assert.equal(extractClientIP({ headers: { 'x-forwarded-for': '127.0.0.1' }, socket: { remoteAddress: '::ffff:192.168.1.5' } }), null);
+  assert.equal(extractClientIP({ headers: { 'x-real-ip': '2001:4860:4860::8888' }, socket: {} }), '2001:4860:4860::8888');
+});
+
+test('weather API handles city search, GPS reverse geocode + 7-day forecast, °C unit switch, IP auto-detect, and silent skip on localhost', async () => {
+  const days = Array.from({ length: 7 }, (_, i) => `2026-12-${String(7 + i).padStart(2, '0')}`);
+  const mockWeatherFetch = async (url) => {
+    const u = String(url);
+    if (u.includes('geocoding-api.open-meteo.com')) {
+      return new Response(JSON.stringify({
+        results: [{ name: 'Seattle', admin1: 'Washington', country_code: 'US', latitude: 47.60621, longitude: -122.33207, timezone: 'America/Los_Angeles' }]
+      }), { status: 200 });
+    }
+    if (u.includes('nominatim.openstreetmap.org')) {
+      return new Response(JSON.stringify({
+        name: 'San Francisco',
+        address: { city: 'San Francisco', state: 'California', country_code: 'us' }
+      }), { status: 200 });
+    }
+    if (u.includes('ipwho.is')) {
+      return new Response(JSON.stringify({
+        success: true,
+        city: 'Mountain View',
+        region: 'California',
+        region_code: 'CA',
+        country_code: 'US',
+        latitude: 37.3861,
+        longitude: -122.0839,
+        timezone: { id: 'America/Los_Angeles' }
+      }), { status: 200 });
+    }
+    if (u.includes('api.open-meteo.com')) {
+      const isCelsius = u.includes('temperature_unit=celsius');
+      return new Response(JSON.stringify({
+        timezone: 'America/Los_Angeles',
+        current: {
+          temperature_2m: isCelsius ? 13.4 : 56.1,
+          apparent_temperature: isCelsius ? 11.2 : 52.3,
+          relative_humidity_2m: 49,
+          weather_code: 0,
+          wind_speed_10m: isCelsius ? 5.0 : 3.1,
+          is_day: 1
+        },
+        daily: {
+          time: days,
+          weather_code: [0, 2, 61, 3, 1, 0, 51],
+          temperature_2m_max: isCelsius ? [15, 14, 12, 13, 15, 16, 14] : [59, 57, 54, 55, 59, 61, 57],
+          temperature_2m_min: isCelsius ? [6, 7, 5, 6, 7, 8, 6] : [42, 44, 41, 43, 45, 46, 43],
+          precipitation_probability_max: [0, 10, 80, 20, 5, 0, 55]
+        }
+      }), { status: 200 });
+    }
+    return new Response('{}', { status: 404 });
+  };
+
+  const ctx = await startTempServer({ weatherFetch: mockWeatherFetch });
+  try {
+    // 1. Search by city
+    const searchRes = await fetch(`${ctx.baseUrl}/api/weather/search?q=Seattle`);
+    assert.equal(searchRes.status, 200);
+    const searchJson = await searchRes.json();
+    assert.equal(searchJson.ok, true);
+    assert.equal(searchJson.results[0].displayName, 'Seattle, WA');
+
+    // 2. Sync GPS coords -> Nominatim + Open-Meteo 7-day forecast
+    const gpsRes = await fetch(`${ctx.baseUrl}/api/weather/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat: 37.7749, lon: -122.4194, source: 'gps' })
+    });
+    assert.equal(gpsRes.status, 200);
+    const gpsJson = await gpsRes.json();
+    assert.equal(gpsJson.ok, true);
+    assert.equal(gpsJson.weather.locationName, 'San Francisco, CA');
+    assert.equal(gpsJson.weather.temp, 56);
+    assert.equal(gpsJson.weather.unitSymbol, '°F');
+    assert.equal(gpsJson.weather.daily.length, 7);
+    assert.equal(gpsJson.state.settings.weatherNote, '56°F · Sunny');
+
+    // 3. Switch unit to Celsius reusing saved coordinates
+    const cRes = await fetch(`${ctx.baseUrl}/api/weather/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ units: 'celsius' })
+    });
+    assert.equal(cRes.status, 200);
+    const cJson = await cRes.json();
+    assert.equal(cJson.weather.temp, 13);
+    assert.equal(cJson.weather.unitSymbol, '°C');
+    assert.equal(cJson.weather.locationName, 'San Francisco, CA');
+
+    // 4. Auto-detect via X-Forwarded-For public IP
+    const ipRes = await fetch(`${ctx.baseUrl}/api/weather/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '8.8.8.8' },
+      body: JSON.stringify({ autoDetect: true })
+    });
+    assert.equal(ipRes.status, 200);
+    const ipJson = await ipRes.json();
+    assert.equal(ipJson.weather.locationName, 'Mountain View, CA');
+    assert.equal(ipJson.weather.source, 'ip');
+
+    // 5. Silent auto-detect from localhost returns 200 skipped cleanly
+    const silentRes = await fetch(`${ctx.baseUrl}/api/weather/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ autoDetect: true, silent: true })
+    });
+    assert.equal(silentRes.status, 200);
+    const silentJson = await silentRes.json();
+    assert.equal(silentJson.ok, false);
+    assert.equal(silentJson.skipped, true);
+  } finally {
+    await ctx.close();
   }
 });

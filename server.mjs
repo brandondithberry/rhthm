@@ -6,6 +6,7 @@ import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { parseICS, buildICSFromState, normalizeTimeZone } from './ics.mjs';
+import { createWeatherClient, extractClientIP, formatWeatherSummary } from './weather.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -178,8 +179,11 @@ function sendJson(res, status, obj) {
 export async function createServer({
   dataDir = path.join(__dirname, 'data'),
   autoSyncMs = 15 * 60 * 1000,
-  allowLocalIcsForTest = false
+  weatherAutoSyncMs = 30 * 60 * 1000,
+  allowLocalIcsForTest = false,
+  weatherFetch = fetch
 } = {}) {
+  const weatherClient = createWeatherClient({ fetchImpl: weatherFetch });
   const photosDir = path.join(dataDir, 'photos');
   const statePath = path.join(dataDir, 'rhthm-state.json');
   await fs.mkdir(photosDir, { recursive: true });
@@ -316,6 +320,53 @@ export async function createServer({
     return results;
   }
 
+  async function syncWeather({ lat, lon, locationName, units, autoDetect = false, allowSelfLookup = false, clientIp = null, source = '' } = {}, { commit = true } = {}) {
+    ensureStateObject();
+    const prev = persistedState.settings.weather || {};
+    const resolvedUnits = (units === 'celsius' || units === 'fahrenheit') ? units : (prev.units || 'fahrenheit');
+
+    let resolvedLat;
+    let resolvedLon;
+    let resolvedName = String(locationName || '').trim();
+    let resolvedSource = String(source || '').trim();
+
+    if (lat !== undefined && lon !== undefined && Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))) {
+      resolvedLat = Number(lat);
+      resolvedLon = Number(lon);
+      if (!resolvedName) {
+        resolvedName = (await weatherClient.reverseGeocode(resolvedLat, resolvedLon)) || '';
+      }
+      resolvedSource = resolvedSource || 'gps';
+    } else if (autoDetect) {
+      const detected = await weatherClient.detectLocationByIP(clientIp, { allowSelfLookup });
+      if (!detected) return null;
+      resolvedLat = detected.lat;
+      resolvedLon = detected.lon;
+      resolvedName = resolvedName || detected.locationName;
+      resolvedSource = resolvedSource || 'ip';
+    } else if (Number.isFinite(Number(prev.lat)) && Number.isFinite(Number(prev.lon))) {
+      resolvedLat = Number(prev.lat);
+      resolvedLon = Number(prev.lon);
+      resolvedName = resolvedName || prev.locationName || '';
+      resolvedSource = resolvedSource || prev.source || 'refresh';
+    } else {
+      throw Object.assign(new Error('Provide coordinates, search for a city, or enable auto-detect'), { statusCode: 400 });
+    }
+
+    const snapshot = await weatherClient.fetchForecast({
+      lat: resolvedLat,
+      lon: resolvedLon,
+      units: resolvedUnits,
+      locationName: resolvedName,
+      source: resolvedSource
+    });
+
+    persistedState.settings.weather = snapshot;
+    persistedState.settings.weatherNote = formatWeatherSummary(snapshot);
+    if (commit) await saveAndBroadcast('server-sync');
+    return snapshot;
+  }
+
   const heartbeat = setInterval(() => {
     for (const res of sseClients) {
       try {
@@ -335,6 +386,17 @@ export async function createServer({
       }
     }, autoSyncMs);
     autoSyncTimer.unref();
+  }
+
+  let weatherAutoSyncTimer = null;
+  if (weatherAutoSyncMs > 0) {
+    weatherAutoSyncTimer = setInterval(() => {
+      const w = persistedState?.settings?.weather;
+      if (w?.mode === 'live' && Number.isFinite(Number(w.lat)) && Number.isFinite(Number(w.lon))) {
+        syncWeather({ source: w.source || 'refresh' }).catch(() => {});
+      }
+    }, weatherAutoSyncMs);
+    weatherAutoSyncTimer.unref();
   }
 
   const server = http.createServer(async (req, res) => {
@@ -445,6 +507,41 @@ export async function createServer({
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/api/weather/search') {
+        const q = urlObj.searchParams.get('q') || '';
+        const results = await weatherClient.searchLocations(q);
+        sendJson(res, 200, { ok: true, results });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/weather/sync') {
+        const body = await readJsonBody(req, 16 * 1024);
+        const clientIp = extractClientIP(req);
+        if (body?.silent === true && body?.autoDetect === true) {
+          try {
+            const weather = await syncWeather({ ...body, clientIp, allowSelfLookup: false });
+            if (!weather) {
+              sendJson(res, 200, { ok: false, skipped: true });
+              return;
+            }
+            sendJson(res, 200, { ok: true, weather, revision, state: persistedState });
+          } catch {
+            sendJson(res, 200, { ok: false, skipped: true });
+          }
+          return;
+        }
+        const weather = await syncWeather({
+          ...body,
+          clientIp,
+          allowSelfLookup: !!body?.autoDetect
+        });
+        if (!weather) {
+          throw Object.assign(new Error('Could not detect location automatically. Try GPS or search by city.'), { statusCode: 502 });
+        }
+        sendJson(res, 200, { ok: true, weather, revision, state: persistedState });
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/photos') {
         const body = await readJsonBody(req, 7 * 1024 * 1024);
         const mime = String(body?.mimeType || '').toLowerCase();
@@ -495,6 +592,7 @@ export async function createServer({
   server.on('close', () => {
     clearInterval(heartbeat);
     if (autoSyncTimer) clearInterval(autoSyncTimer);
+    if (weatherAutoSyncTimer) clearInterval(weatherAutoSyncTimer);
   });
   return server;
 }
