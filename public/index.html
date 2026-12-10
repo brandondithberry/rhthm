@@ -341,12 +341,6 @@
       return window.innerWidth < 1024;
     }
 
-    function getWeekViewStart(focusIso = ui.focusDate) {
-      return isStackedWeekViewport()
-        ? focusIso
-        : getStartOfWeek(focusIso, state.settings.firstDay);
-    }
-
     function formatDisplayTime(hhmm, format = '12h') {
       if (!hhmm) return 'All day';
       const [hStr, mStr] = hhmm.split(':');
@@ -450,7 +444,8 @@
     let state = loadInitialState();
     const ui = {
       tab: 'calendar',
-      calView: 'week',
+      calView: isStackedWeekViewport() ? 'today' : 'week',
+      calViewExplicit: false,
       focusDate: toLocalISODate(new Date()),
       filterMemberIds: [],
       showMobileFilters: false,
@@ -495,6 +490,21 @@
         intervalId: null
       }
     };
+
+    let pendingScrollToCalToday = false;
+    let pendingScrollToTop = false;
+    function scrollCalendarToDay(iso) {
+      const target = document.querySelector(`[data-cal-day-header="${iso}"]`);
+      if (!target) return;
+      const topHeader = document.querySelector('header.sticky');
+      const stickyBar = document.getElementById('cal-mobile-sticky-bar');
+      const barSticky = stickyBar && getComputedStyle(stickyBar).position === 'sticky';
+      const offset = (topHeader ? topHeader.getBoundingClientRect().height : 0)
+        + (barSticky ? stickyBar.getBoundingClientRect().height : 0)
+        + 8;
+      const targetY = window.scrollY + target.getBoundingClientRect().top - offset;
+      window.scrollTo({ top: Math.max(0, targetY), behavior: 'auto' });
+    }
 
     let lastAutoTodayIso = toLocalISODate(new Date());
     function syncTodayRollover() {
@@ -4272,6 +4282,16 @@
       updateClock();
       updateMiniTimer();
       bindEvents();
+      if (pendingScrollToCalToday) {
+        pendingScrollToCalToday = false;
+        if (ui.tab === 'calendar' && ui.calView === 'week' && isStackedWeekViewport()) {
+          const targetIso = toLocalISODate(new Date());
+          requestAnimationFrame(() => scrollCalendarToDay(targetIso));
+        }
+      } else if (pendingScrollToTop) {
+        pendingScrollToTop = false;
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
     }
 
     function renderNavItem(tabId, iconName, label, badge = 0) {
@@ -4344,9 +4364,11 @@
     // TAB 1: CALENDAR — SEAMLESS APPLE-CALENDAR-INSPIRED WALL GRID
     // -------------------------------------------------------------------------
     function renderCalendarTab() {
-      const startIso = getWeekViewStart(ui.focusDate);
+      const startIso = getStartOfWeek(ui.focusDate, state.settings.firstDay);
       const focusDt = parseLocalDate(ui.focusDate);
-      const headerTitle = ui.calView === 'week'
+      const headerTitle = ui.calView === 'today'
+        ? focusDt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+        : ui.calView === 'week'
         ? formatWeekRange(startIso)
         : ui.calView === 'month'
         ? focusDt.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
@@ -4355,20 +4377,8 @@
       return `
         <div class="space-y-3.5">
           <!-- Clean Editorial Header Bar -->
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-2.5">
-              <h1 class="text-xl sm:text-2xl font-semibold tracking-[-0.03em] text-[var(--h-ink)]">${esc(headerTitle)}</h1>
-              <div class="inline-flex items-center rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] overflow-hidden text-xs">
-                <button type="button" data-cal-nav="prev" class="p-1.5 hover:bg-[var(--h-subtle)] text-[var(--h-muted)]" aria-label="Previous">${icon('chevronLeft', 'w-4 h-4')}</button>
-                <button type="button" data-cal-nav="today" class="px-2.5 py-1.5 font-medium hover:bg-[var(--h-subtle)]">Today</button>
-                <button type="button" data-cal-nav="next" class="p-1.5 hover:bg-[var(--h-subtle)] text-[var(--h-muted)]" aria-label="Next">${icon('chevronRight', 'w-4 h-4')}</button>
-              </div>
-              <div class="hidden sm:inline-flex rounded-lg border border-[var(--h-border)] bg-[var(--h-subtle)] p-0.5 text-xs">
-                ${['week', 'month', 'agenda'].map(v => `
-                  <button type="button" data-cal-view="${v}" class="px-2.5 py-1 rounded-md font-medium capitalize transition-all ${ui.calView === v ? 'bg-[var(--h-surface)] text-[var(--h-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]' : 'text-[var(--h-muted)] hover:text-[var(--h-ink)]'}">${v}</button>
-                `).join('')}
-              </div>
-            </div>
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <h1 class="text-xl sm:text-2xl font-semibold tracking-[-0.03em] text-[var(--h-ink)]">${esc(headerTitle)}</h1>
 
             <div class="flex items-center gap-2">
               <span id="live-clock-desktop" class="hidden md:inline text-sm font-medium text-[var(--h-muted)] tabular-nums"></span>
@@ -4383,7 +4393,7 @@
                 `;
               })()}
               <button type="button" data-action="toggle-mobile-filters" class="sm:hidden px-2.5 py-2 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-xs font-medium inline-flex items-center gap-1">
-                ${icon('filter', 'w-3.5 h-3.5')} View
+                ${icon('filter', 'w-3.5 h-3.5')} Filter
               </button>
               <button type="button" data-action="open-cal-sync" class="px-3 py-2 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--h-subtle)]">
                 ${icon('refresh', 'w-3.5 h-3.5')} <span>Sync${(state.googleCalendarLinks.length + state.icsSubscriptions.length) ? ` (${state.googleCalendarLinks.length + state.icsSubscriptions.length})` : ''}</span>
@@ -4394,14 +4404,23 @@
             </div>
           </div>
 
+          <!-- Always-Visible Sticky Mobile View & Navigation Bar -->
+          <div id="cal-mobile-sticky-bar" class="sticky top-[53px] z-20 md:static flex flex-wrap items-center justify-between gap-2 py-1.5 -mx-3.5 px-3.5 bg-[var(--h-bg)]/95 backdrop-blur-sm border-b border-[var(--h-border)] md:border-b-0 md:bg-transparent md:backdrop-blur-none md:mx-0 md:px-0 md:py-0">
+            <div class="inline-flex rounded-lg border border-[var(--h-border)] bg-[var(--h-subtle)] p-0.5 text-xs">
+              ${['today', 'week', 'month', 'agenda'].map(v => `
+                <button type="button" data-cal-view="${v}" class="px-2.5 py-1 rounded-md font-medium capitalize transition-all ${ui.calView === v ? 'bg-[var(--h-surface)] text-[var(--h-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]' : 'text-[var(--h-muted)] hover:text-[var(--h-ink)]'}">${v}</button>
+              `).join('')}
+            </div>
+            <div class="inline-flex items-center rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] overflow-hidden text-xs">
+              <button type="button" data-cal-nav="prev" class="p-1.5 hover:bg-[var(--h-subtle)] text-[var(--h-muted)]" aria-label="Previous">${icon('chevronLeft', 'w-4 h-4')}</button>
+              <button type="button" data-cal-nav="today" class="px-2.5 py-1.5 font-medium hover:bg-[var(--h-subtle)]">Today</button>
+              <button type="button" data-cal-nav="next" class="p-1.5 hover:bg-[var(--h-subtle)] text-[var(--h-muted)]" aria-label="Next">${icon('chevronRight', 'w-4 h-4')}</button>
+            </div>
+          </div>
+
           <!-- Slim Filter + Quick Natural-Language Add Row -->
           <div class="${ui.showMobileFilters ? 'flex' : 'hidden sm:flex'} flex-col lg:flex-row lg:items-center justify-between gap-2.5">
             <div class="flex flex-wrap items-center gap-1.5">
-              <div class="sm:hidden inline-flex rounded-lg border border-[var(--h-border)] bg-[var(--h-subtle)] p-0.5 text-xs mr-1">
-                ${['week', 'month', 'agenda'].map(v => `
-                  <button type="button" data-cal-view="${v}" class="px-2.5 py-1 rounded-md font-medium capitalize ${ui.calView === v ? 'bg-[var(--h-surface)] text-[var(--h-ink)]' : 'text-[var(--h-muted)]'}">${v}</button>
-                `).join('')}
-              </div>
               <button type="button" data-filter-member="all" class="px-3 py-1 rounded-full border text-xs font-medium transition-colors ${ui.filterMemberIds.length === 0 ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)] border-transparent' : 'bg-[var(--h-surface)] border-[var(--h-border)] text-[var(--h-muted)] hover:text-[var(--h-ink)]'}">
                 Everyone
               </button>
@@ -4440,14 +4459,177 @@
             </button>
           </div>
 
-          ${ui.calView === 'week' ? renderWeekView() : ui.calView === 'month' ? renderMonthView() : renderAgendaView()}
+          ${ui.calView === 'today' ? renderTodayView() : ui.calView === 'week' ? renderWeekView() : ui.calView === 'month' ? renderMonthView() : renderAgendaView()}
+        </div>
+      `;
+    }
+
+    function renderTodayView() {
+      const today = toLocalISODate(new Date());
+      const iso = ui.focusDate || today;
+      const isToday = iso === today;
+      const dt = parseLocalDate(iso);
+      const evs = getEventsForDate(iso);
+      const weatherDays = new Map();
+      const w = state.settings.weather;
+      if (w?.mode === 'live' && Array.isArray(w.daily)) {
+        for (const d of w.daily) {
+          if (d?.date) weatherDays.set(d.date, d);
+        }
+      }
+      const df = weatherDays.get(iso);
+      const dinnerPlan = state.mealPlans[`${iso}_dinner`];
+      const dinnerRec = dinnerPlan?.recipeId ? state.recipes.find(r => r.id === dinnerPlan.recipeId) : null;
+      const dinnerTitle = dinnerRec ? dinnerRec.title : (dinnerPlan?.customTitle || '');
+      const tomorrowIso = addDays(iso, 1);
+      const tomorrowEvs = getEventsForDate(tomorrowIso);
+      const tDinnerPlan = state.mealPlans[`${tomorrowIso}_dinner`];
+      const tDinnerRec = tDinnerPlan?.recipeId ? state.recipes.find(r => r.id === tDinnerPlan.recipeId) : null;
+      const tDinnerTitle = tDinnerRec ? tDinnerRec.title : (tDinnerPlan?.customTitle || '');
+      const dayChores = state.chores.filter(c => !c.upForGrabs && getChoreAppliesToDate(c, iso));
+      const doneChores = dayChores.filter(c => isChoreDoneOn(c, iso)).length;
+      const fullDayLabel = dt.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+
+      return `
+        <div data-today-view="${iso}" class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="lg:col-span-2 rounded-2xl border border-[var(--h-border)] bg-[var(--h-surface)] overflow-hidden flex flex-col">
+            <!-- Focused Day Header -->
+            <div class="px-4 py-3.5 border-b border-[var(--h-border)] flex flex-wrap items-center justify-between gap-2 ${isToday ? 'bg-[#FAFAF8]' : ''}">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <h2 class="text-base sm:text-lg font-semibold tracking-[-0.02em] text-[var(--h-ink)]">${esc(fullDayLabel)}</h2>
+                ${isToday ? '<span class="px-2 py-0.5 rounded-full h-accent-soft border text-[11px] font-semibold uppercase tracking-[0.04em]">Today</span>' : ''}
+                <span class="text-xs text-[var(--h-muted)] tabular-nums">${evs.length ? `${evs.length} event${evs.length === 1 ? '' : 's'}` : 'Clear'}</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                ${df ? `
+                  <span title="${esc(df.condition || '')} · High ${Math.round(df.high)}° / Low ${Math.round(df.low)}°${df.precipChance ? ' · ' + df.precipChance + '% precip' : ''}" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] text-xs whitespace-nowrap">
+                    ${icon(df.icon || 'sun', 'w-3.5 h-3.5 shrink-0 ' + weatherIconCls(df.icon || 'sun'))}
+                    <span><span class="tabular-nums font-medium text-[var(--h-ink)]">${Math.round(df.high)}°</span><span class="tabular-nums text-[var(--h-faint)]">/${Math.round(df.low)}°</span></span>
+                  </span>
+                ` : ''}
+                <button type="button" data-add-event-date="${iso}" class="px-2.5 py-1.5 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] hover:bg-[var(--h-subtle)] text-xs font-medium inline-flex items-center gap-1 text-[var(--h-ink)]" aria-label="Add event on ${iso}">
+                  ${icon('plus', 'w-3.5 h-3.5')} Event
+                </button>
+              </div>
+            </div>
+
+            <!-- Dinner Lane -->
+            <div class="w-full border-b border-[var(--h-border)] bg-[#FAF9F6] flex items-center">
+              <button type="button" data-plan-dinner="${iso}" class="flex-1 min-w-0 text-left px-4 py-2.5 hover:bg-[var(--h-subtle)] text-xs sm:text-sm flex items-center gap-2 transition-colors">
+                ${icon('utensils', 'w-3.5 h-3.5 text-[var(--h-accent)] shrink-0')}
+                <span class="truncate ${dinnerTitle ? 'font-medium text-[var(--h-ink)]' : 'text-[var(--h-faint)]'}">
+                  ${dinnerTitle ? esc(dinnerTitle) : 'Plan dinner'}
+                </span>
+              </button>
+              ${dinnerRec ? `
+                <button type="button" data-cook-mode="${esc(dinnerRec.id)}" class="mr-1 px-2.5 py-1 rounded-md h-accent-soft border text-xs font-medium shrink-0">Cook</button>
+              ` : ''}
+              ${dinnerTitle ? `
+                <button type="button" data-del-meal="${iso}|dinner" class="px-3 py-2.5 text-[var(--h-faint)] hover:text-[var(--h-error)] shrink-0 transition-colors" title="Remove dinner" aria-label="Remove dinner on ${iso}">
+                  ${icon('x', 'w-3.5 h-3.5')}
+                </button>
+              ` : ''}
+            </div>
+
+            <!-- Events List -->
+            <div class="p-4 space-y-2.5 flex-1">
+              ${evs.length === 0 ? `
+                <div class="py-10 text-center space-y-2.5">
+                  <p class="text-sm text-[var(--h-muted)]">Nothing scheduled for ${isToday ? 'today' : esc(formatShortDate(iso))}.</p>
+                  <button type="button" data-add-event-date="${iso}" class="px-3.5 py-1.5 rounded-lg border border-[var(--h-border-strong)] bg-[var(--h-bg)] hover:bg-[var(--h-subtle)] text-xs font-medium text-[var(--h-ink)] inline-flex items-center gap-1.5">
+                    ${icon('plus', 'w-3.5 h-3.5')} Add Event
+                  </button>
+                </div>
+              ` : evs.map(ev => {
+                const primaryMem = getMember(ev.memberIds?.[0]) || state.members[0];
+                const colorIdx = primaryMem?.colorIdx || 1;
+                const timeText = ev.allDay
+                  ? 'All day'
+                  : esc(formatDisplayTime(ev.startTime, state.settings.timeFormat)) + (ev.endTime ? ' – ' + esc(formatDisplayTime(ev.endTime, state.settings.timeFormat)) : '');
+                return `
+                  <button type="button" data-edit-event="${esc(ev.id)}" class="m-accent-${colorIdx} w-full text-left p-3 rounded-xl border m-tint m-left-bar hover:brightness-[0.98] transition-all space-y-1">
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                      <span class="font-medium tabular-nums m-text">${timeText}</span>
+                      <span class="flex items-center gap-1.5 min-w-0">
+                        ${(ev.memberIds || []).slice(0, 3).map(mid => {
+                          const m = getMember(mid);
+                          return m ? `<span class="inline-flex items-center gap-1 text-[11px] text-[var(--h-muted)]"><span class="m-accent-${m.colorIdx} w-2 h-2 rounded-full m-dot"></span><span class="hidden sm:inline">${esc(m.name)}</span></span>` : '';
+                        }).join('')}
+                      </span>
+                    </div>
+                    <div class="text-sm font-semibold leading-snug text-[var(--h-ink)]">${esc(ev.title)}</div>
+                    ${ev.location ? `<div class="text-xs text-[var(--h-muted)] leading-snug">${esc(ev.location)}</div>` : ''}
+                    ${ev.notes ? `<div class="text-xs text-[var(--h-faint)] truncate">${esc(ev.notes)}</div>` : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+
+            <!-- Switch to Full Calendar Footer -->
+            <div class="px-4 py-2.5 border-t border-[var(--h-border)] bg-[#FAF9F6] flex items-center justify-between gap-2 text-xs">
+              <span class="text-[var(--h-muted)]">Want to see earlier or later this week?</span>
+              <button type="button" data-cal-view="week" class="px-3 py-1.5 rounded-lg border border-[var(--h-border)] bg-[var(--h-surface)] hover:bg-[var(--h-subtle)] font-medium text-[var(--h-ink)] shrink-0">View full week</button>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <!-- Tomorrow Preview Card -->
+            <div class="bg-[var(--h-surface)] border border-[var(--h-border)] rounded-2xl p-4 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-sm font-semibold">Tomorrow · ${esc(formatShortDate(tomorrowIso))}</h3>
+                <button type="button" data-cal-view="week" class="text-xs font-medium text-[var(--h-accent)] hover:underline">Full Week</button>
+              </div>
+              ${tDinnerTitle ? `
+                <div class="text-xs px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] border border-[var(--h-border)] inline-flex items-center gap-1.5 text-[var(--h-ink)]">
+                  ${icon('utensils', 'w-3 h-3 text-[var(--h-accent)] shrink-0')}
+                  <span class="truncate">${esc(tDinnerTitle)}</span>
+                </div>
+              ` : ''}
+              ${tomorrowEvs.length === 0 ? `<p class="text-xs text-[var(--h-faint)]">Nothing scheduled yet for tomorrow.</p>` : `
+                <div class="space-y-1.5">
+                  ${tomorrowEvs.slice(0, 4).map(ev => {
+                    const pm = getMember(ev.memberIds?.[0]) || state.members[0];
+                    return `
+                      <button type="button" data-edit-event="${esc(ev.id)}" class="m-accent-${pm?.colorIdx || 1} w-full text-left px-3 py-2 rounded-lg border m-tint m-left-bar flex items-center justify-between gap-2">
+                        <span class="text-xs font-medium text-[var(--h-ink)] truncate">${esc(ev.title)}</span>
+                        <span class="text-[11px] font-medium tabular-nums shrink-0 m-text">${ev.allDay ? 'All day' : esc(formatDisplayTime(ev.startTime, state.settings.timeFormat))}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                  ${tomorrowEvs.length > 4 ? `<div class="text-xs text-[var(--h-muted)] pl-1">+${tomorrowEvs.length - 4} more</div>` : ''}
+                </div>
+              `}
+            </div>
+
+            <!-- Day Chore Huddle Card -->
+            <div class="bg-[var(--h-surface)] border border-[var(--h-border)] rounded-2xl p-4 space-y-3">
+              <h3 class="text-sm font-semibold">${isToday ? "Today's Chore Huddle" : esc(formatShortDate(iso)) + ' Chores'}</h3>
+              <div class="text-2xl font-semibold tabular-nums tracking-[-0.03em]">${doneChores} / ${dayChores.length} <span class="text-xs font-normal text-[var(--h-muted)]">completed</span></div>
+              ${dayChores.length > 0 ? `
+                <div class="divide-y divide-[var(--h-border)] border border-[var(--h-border)] rounded-xl overflow-hidden">
+                  ${state.members.map(m => {
+                    const mChores = dayChores.filter(c => c.memberId === m.id);
+                    if (!mChores.length) return '';
+                    const mDone = mChores.filter(c => isChoreDoneOn(c, iso)).length;
+                    return `
+                      <div class="flex items-center justify-between text-xs px-3 py-2 bg-[var(--h-surface)]">
+                        <span class="flex items-center gap-2 font-medium">${avatarHtml(m, 'w-5 h-5 text-xs')} ${esc(m.name)}</span>
+                        <span class="tabular-nums font-semibold">${mDone}/${mChores.length}</span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : `<p class="text-xs text-[var(--h-faint)]">No chores scheduled for ${isToday ? 'today' : 'this day'}.</p>`}
+              <button type="button" data-tab="chores" class="w-full py-2 rounded-lg border border-[var(--h-border)] text-xs font-medium hover:bg-[var(--h-subtle)]">Open Chores</button>
+            </div>
+          </div>
         </div>
       `;
     }
 
     function renderWeekView() {
       const today = toLocalISODate(new Date());
-      const start = getWeekViewStart(ui.focusDate);
+      const start = getStartOfWeek(ui.focusDate, state.settings.firstDay);
       const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
       const weatherDays = new Map();
       const w = state.settings.weather;
@@ -4460,6 +4642,9 @@
 
       return `
         <div class="rounded-2xl border border-[var(--h-border)] bg-[var(--h-surface)] overflow-hidden">
+          <button type="button" data-cal-nav="prev" class="lg:hidden w-full px-3.5 py-2 border-b border-[var(--h-border)] bg-[#FAF9F6] text-xs font-medium text-[var(--h-muted)] hover:text-[var(--h-ink)] flex items-center justify-center gap-1.5">
+            ${icon('chevronLeft', 'w-3.5 h-3.5')} Previous week
+          </button>
           <div class="grid grid-cols-1 lg:grid-cols-7 divide-y lg:divide-y-0 lg:divide-x divide-[var(--h-border)]">
             ${days.map(iso => {
               const dt = parseLocalDate(iso);
@@ -4548,6 +4733,9 @@
               `;
             }).join('')}
           </div>
+          <button type="button" data-cal-nav="next" class="lg:hidden w-full px-3.5 py-2 border-t border-[var(--h-border)] bg-[#FAF9F6] text-xs font-medium text-[var(--h-muted)] hover:text-[var(--h-ink)] flex items-center justify-center gap-1.5">
+            Next week ${icon('chevronRight', 'w-3.5 h-3.5')}
+          </button>
         </div>
       `;
     }
@@ -5932,11 +6120,38 @@
         });
       });
 
-      document.querySelectorAll('[data-cal-view]').forEach(btn => btn.addEventListener('click', () => { ui.calView = btn.dataset.calView; render(); }));
+      document.querySelectorAll('[data-cal-view]').forEach(btn => btn.addEventListener('click', () => {
+        const nextView = btn.dataset.calView;
+        ui.calView = nextView;
+        ui.calViewExplicit = true;
+        if (nextView === 'week' && isStackedWeekViewport()) {
+          const todayIso = toLocalISODate(new Date());
+          const weekStart = getStartOfWeek(ui.focusDate, state.settings.firstDay);
+          const weekEnd = addDays(weekStart, 6);
+          if (todayIso >= weekStart && todayIso <= weekEnd) pendingScrollToCalToday = true;
+          else pendingScrollToTop = true;
+        } else {
+          pendingScrollToTop = true;
+        }
+        render();
+      }));
       document.querySelectorAll('[data-cal-nav]').forEach(btn => btn.addEventListener('click', () => {
         const dir = btn.dataset.calNav;
-        if (dir === 'today') ui.focusDate = toLocalISODate(new Date());
-        else ui.focusDate = addDays(ui.focusDate, (dir === 'next' ? 1 : -1) * (ui.calView === 'month' ? 30 : 7));
+        if (dir === 'today') {
+          ui.focusDate = toLocalISODate(new Date());
+          if (ui.calView === 'week' && isStackedWeekViewport()) pendingScrollToCalToday = true;
+          else pendingScrollToTop = true;
+        } else {
+          const step = ui.calView === 'today' ? 1 : ui.calView === 'month' ? 30 : 7;
+          ui.focusDate = addDays(ui.focusDate, (dir === 'next' ? 1 : -1) * step);
+          if (ui.calView === 'week' && isStackedWeekViewport()) {
+            const todayIso = toLocalISODate(new Date());
+            const weekStart = getStartOfWeek(ui.focusDate, state.settings.firstDay);
+            const weekEnd = addDays(weekStart, 6);
+            if (todayIso >= weekStart && todayIso <= weekEnd) pendingScrollToCalToday = true;
+            else pendingScrollToTop = true;
+          }
+        }
         render();
       }));
 
@@ -6390,7 +6605,10 @@
     if (typeof window.matchMedia === 'function') {
       const mq = window.matchMedia('(max-width: 1023px)');
       const onViewportChange = () => {
-        if (ui.tab === 'calendar' && ui.calView === 'week') render();
+        if (!ui.calViewExplicit) {
+          ui.calView = isStackedWeekViewport() ? 'today' : 'week';
+        }
+        if (ui.tab === 'calendar') render();
       };
       if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onViewportChange);
       else if (typeof mq.addListener === 'function') mq.addListener(onViewportChange);
