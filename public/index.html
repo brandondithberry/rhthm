@@ -1666,6 +1666,16 @@
       });
     }
 
+    function removeMealSlot(dateIso, slot = 'dinner') {
+      const key = `${dateIso}_${slot}`;
+      if (!state.mealPlans || !state.mealPlans[key]) return;
+      delete state.mealPlans[key];
+      commitState(true);
+      if (API_BASE) { clearTimeout(saveTimer); pushStateToServer(); }
+      render();
+      showToast('Meal removed');
+    }
+
     function openMealSlotModal(dateIso, slot = 'dinner') {
       const key = `${dateIso}_${slot}`;
       const existing = state.mealPlans[key] || null;
@@ -1704,7 +1714,7 @@
               </select>
             </div>
             <div class="flex items-center justify-between pt-2 border-t border-[var(--h-border)]">
-              ${existing ? `<button type="button" id="ms-clear" class="px-3 py-2 rounded-xl text-xs font-medium h-error-soft border">Clear</button>` : '<span></span>'}
+              ${existing ? `<button type="button" id="ms-clear" class="px-3 py-2 rounded-xl text-xs font-medium h-error-soft border inline-flex items-center gap-1.5">${icon('trash', 'w-3.5 h-3.5')} Delete Meal</button>` : '<span></span>'}
               <div class="flex gap-2">
                 <button type="button" data-close-modal class="px-4 py-2 rounded-xl border border-[var(--h-border-strong)] text-sm font-medium hover:bg-[var(--h-subtle)]">Cancel</button>
                 <button type="submit" class="px-4 py-2 rounded-xl bg-[var(--h-primary)] text-[var(--h-primary-fg)] text-sm font-medium">Save Meal</button>
@@ -1717,11 +1727,8 @@
           const customWrap = document.getElementById('ms-custom-wrap');
           recSel.addEventListener('change', () => customWrap.classList.toggle('hidden', !!recSel.value));
           document.getElementById('ms-clear')?.addEventListener('click', () => {
-            delete state.mealPlans[key];
-            commitState();
             closeModal();
-            render();
-            showToast('Meal cleared');
+            removeMealSlot(dateIso, slot);
           });
           document.getElementById('meal-slot-form').addEventListener('submit', (e) => {
             e.preventDefault();
@@ -4501,12 +4508,19 @@
                   </div>
 
                   <!-- Unified Dinner Lane (wraps cleanly, zero awkward truncation) -->
-                  <button type="button" data-plan-dinner="${iso}" class="w-full text-left px-3 py-2 border-b border-[var(--h-border)] bg-[#FAF9F6] hover:bg-[var(--h-subtle)] text-xs flex items-start gap-1.5 min-h-0 lg:min-h-[48px] transition-colors">
-                    ${icon('utensils', 'w-3.5 h-3.5 text-[var(--h-accent)] mt-0.5 shrink-0')}
-                    <span class="leading-snug ${dinnerTitle ? 'font-medium text-[var(--h-ink)]' : 'text-[var(--h-faint)]'}">
-                      ${dinnerTitle ? esc(dinnerTitle) : 'Plan dinner'}
-                    </span>
-                  </button>
+                  <div class="w-full border-b border-[var(--h-border)] bg-[#FAF9F6] flex items-start min-h-0 lg:min-h-[48px]">
+                    <button type="button" data-plan-dinner="${iso}" class="flex-1 min-w-0 text-left px-3 py-2 hover:bg-[var(--h-subtle)] text-xs flex items-start gap-1.5 transition-colors">
+                      ${icon('utensils', 'w-3.5 h-3.5 text-[var(--h-accent)] mt-0.5 shrink-0')}
+                      <span class="leading-snug ${dinnerTitle ? 'font-medium text-[var(--h-ink)]' : 'text-[var(--h-faint)]'}">
+                        ${dinnerTitle ? esc(dinnerTitle) : 'Plan dinner'}
+                      </span>
+                    </button>
+                    ${dinnerTitle ? `
+                      <button type="button" data-del-meal="${iso}|dinner" class="px-2 py-2 text-[var(--h-faint)] hover:text-[var(--h-error)] shrink-0 transition-colors" title="Remove dinner" aria-label="Remove dinner on ${iso}">
+                        ${icon('x', 'w-3.5 h-3.5')}
+                      </button>
+                    ` : ''}
+                  </div>
 
                   <!-- Events List -->
                   <div class="p-2.5 lg:p-2 space-y-1.5 flex-1">
@@ -4607,7 +4621,16 @@
                 <div class="p-4 space-y-2.5">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <h3 class="text-sm font-semibold ${iso === today ? 'text-[var(--h-accent)]' : 'text-[var(--h-ink)]'}">${esc(label)}</h3>
-                    ${dinnerName ? `<span class="text-xs px-2.5 py-1 rounded-full bg-[#FAF9F6] border border-[var(--h-border)] inline-flex items-center gap-1.5 text-[var(--h-ink)]">${icon('utensils', 'w-3 h-3 text-[var(--h-accent)]')} ${esc(dinnerName)}</span>` : ''}
+                    ${dinnerName ? `
+                      <span class="text-xs rounded-full bg-[#FAF9F6] border border-[var(--h-border)] inline-flex items-center overflow-hidden text-[var(--h-ink)]">
+                        <button type="button" data-plan-dinner="${iso}" class="pl-2.5 pr-1.5 py-1 inline-flex items-center gap-1.5 hover:bg-[var(--h-subtle)]">
+                          ${icon('utensils', 'w-3 h-3 text-[var(--h-accent)]')} <span>${esc(dinnerName)}</span>
+                        </button>
+                        <button type="button" data-del-meal="${iso}|dinner" class="pr-2 pl-1 py-1 text-[var(--h-faint)] hover:text-[var(--h-error)]" title="Remove dinner" aria-label="Remove dinner on ${iso}">
+                          ${icon('x', 'w-3 h-3')}
+                        </button>
+                      </span>
+                    ` : ''}
                   </div>
                   ${evs.length === 0 ? `<p class="text-xs text-[var(--h-faint)]">Nothing scheduled</p>` : `
                     <div class="space-y-1.5">
@@ -4776,7 +4799,7 @@
                               <div class="space-y-2">
                                 <div class="flex items-center justify-between text-xs text-[var(--h-faint)]">
                                   <span class="uppercase font-medium tracking-[0.05em]">${esc(slot)}</span>
-                                  ${plan ? `
+                                  ${title ? `
                                     <button type="button" data-vote-meal="${key}" class="inline-flex items-center gap-1 text-xs text-[var(--h-muted)] hover:text-[var(--h-accent)]">
                                       ${icon('heart', 'w-3.5 h-3.5')} <span class="tabular-nums">${plan.votes || 0}</span>
                                     </button>
@@ -4793,9 +4816,12 @@
                                 `}
                               </div>
                               ${title ? `
-                                <div class="flex items-center gap-1.5 pt-1">
+                                <div class="flex flex-wrap items-center gap-1.5 pt-1">
                                   ${rec ? `<button type="button" data-cook-mode="${esc(rec.id)}" class="px-2.5 py-1 rounded-md h-accent-soft border text-xs font-medium">Cook</button>` : ''}
                                   <button type="button" data-plan-slot="${iso}|${slot}" class="px-2.5 py-1 rounded-md border border-[var(--h-border)] text-xs text-[var(--h-muted)] hover:text-[var(--h-ink)] hover:bg-[var(--h-subtle)]">Swap</button>
+                                  <button type="button" data-del-meal="${iso}|${slot}" class="ml-auto p-1.5 rounded-md border border-[var(--h-border)] text-[var(--h-muted)] hover:text-[var(--h-error)] hover:border-[#F5CACA] hover:bg-[#FDF0F0]" title="Remove meal" aria-label="Remove ${esc(slot)} on ${iso}">
+                                    ${icon('trash', 'w-3.5 h-3.5')}
+                                  </button>
                                 </div>
                               ` : ''}
                             </div>
@@ -5935,6 +5961,11 @@
       document.querySelectorAll('[data-plan-slot]').forEach(b => b.addEventListener('click', () => {
         const [d, s] = b.dataset.planSlot.split('|');
         openMealSlotModal(d, s);
+      }));
+      document.querySelectorAll('[data-del-meal]').forEach(b => b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const [d, s] = b.dataset.delMeal.split('|');
+        if (d && s) removeMealSlot(d, s);
       }));
       document.querySelectorAll('[data-vote-meal]').forEach(b => b.addEventListener('click', () => {
         const plan = state.mealPlans[b.dataset.voteMeal];
