@@ -333,6 +333,20 @@
       return toLocalISODate(d);
     }
 
+    function isStackedWeekViewport() {
+      if (typeof window === 'undefined') return false;
+      if (typeof window.matchMedia === 'function') {
+        return window.matchMedia('(max-width: 1023px)').matches;
+      }
+      return window.innerWidth < 1024;
+    }
+
+    function getWeekViewStart(focusIso = ui.focusDate) {
+      return isStackedWeekViewport()
+        ? focusIso
+        : getStartOfWeek(focusIso, state.settings.firstDay);
+    }
+
     function formatDisplayTime(hhmm, format = '12h') {
       if (!hhmm) return 'All day';
       const [hStr, mStr] = hhmm.split(':');
@@ -481,6 +495,19 @@
         intervalId: null
       }
     };
+
+    let lastAutoTodayIso = toLocalISODate(new Date());
+    function syncTodayRollover() {
+      const nowIso = toLocalISODate(new Date());
+      if (nowIso !== lastAutoTodayIso) {
+        const prevToday = lastAutoTodayIso;
+        lastAutoTodayIso = nowIso;
+        if (ui.focusDate === prevToday) {
+          ui.focusDate = nowIso;
+          if (ui.tab === 'calendar') render();
+        }
+      }
+    }
 
     function loadInitialState() {
       try {
@@ -730,6 +757,7 @@
         window.__rhthmVisHooked = true;
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
+            syncTodayRollover();
             pullStateFromServer(true).catch(() => {});
           }
         });
@@ -4309,7 +4337,7 @@
     // TAB 1: CALENDAR — SEAMLESS APPLE-CALENDAR-INSPIRED WALL GRID
     // -------------------------------------------------------------------------
     function renderCalendarTab() {
-      const startIso = getStartOfWeek(ui.focusDate, state.settings.firstDay);
+      const startIso = getWeekViewStart(ui.focusDate);
       const focusDt = parseLocalDate(ui.focusDate);
       const headerTitle = ui.calView === 'week'
         ? formatWeekRange(startIso)
@@ -4412,7 +4440,7 @@
 
     function renderWeekView() {
       const today = toLocalISODate(new Date());
-      const start = getStartOfWeek(ui.focusDate, state.settings.firstDay);
+      const start = getWeekViewStart(ui.focusDate);
       const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
       const weatherDays = new Map();
       const w = state.settings.weather;
@@ -4445,6 +4473,7 @@
                       <div data-cal-day-title class="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
                         <span class="text-[11px] font-semibold tracking-[0.05em] ${isToday ? 'text-[var(--h-accent)]' : 'text-[var(--h-muted)]'}">${esc(dayName)}</span>
                         <span class="w-6 h-6 rounded-full text-xs font-semibold tabular-nums flex items-center justify-center shrink-0 ${isToday ? 'bg-[var(--h-primary)] text-[var(--h-primary-fg)]' : 'text-[var(--h-ink)]'}">${dayNum}</span>
+                        ${isToday ? '<span class="lg:hidden px-1.5 py-0.5 rounded-full h-accent-soft border text-[10px] font-semibold uppercase tracking-[0.04em]">Today</span>' : ''}
                       </div>
                       <div class="flex items-center gap-1.5 shrink-0">
                         ${df ? `
@@ -5130,6 +5159,50 @@
     // -------------------------------------------------------------------------
     // TAB 5: SHARED LISTS — MASTER-DETAIL APPLE REMINDERS LAYOUT
     // -------------------------------------------------------------------------
+    function openDeleteListModal(listId) {
+      const lst = state.lists.find(l => l.id === listId);
+      if (!lst) return;
+      const itemCount = Array.isArray(lst.items) ? lst.items.length : 0;
+      const isLinked = Boolean(lst.googleTaskLinkId || state.googleTaskLinks.some(lk => lk.localListId === lst.id));
+      openModal({
+        title: 'Delete List',
+        maxWidth: 'max-w-sm',
+        body: `
+          <div class="space-y-4">
+            <div class="space-y-1.5">
+              <p class="text-sm font-medium text-[var(--h-ink)]">Delete "${esc(lst.name)}"?</p>
+              <p class="text-xs text-[var(--h-muted)]">
+                ${itemCount > 0
+                  ? `This will permanently remove this list and its ${itemCount} ${itemCount === 1 ? 'item' : 'items'} from RHTHM.`
+                  : 'This will remove this empty list from RHTHM.'}
+              </p>
+              ${isLinked ? '<p class="text-xs text-[var(--h-muted)]">It will also be unlinked from Google Tasks (your tasks in Google Tasks will stay untouched).</p>' : ''}
+            </div>
+            <div class="flex justify-end gap-2 pt-1">
+              <button type="button" data-close-modal class="px-4 py-2 rounded-xl border border-[var(--h-border-strong)] text-sm">Cancel</button>
+              <button type="button" id="confirm-delete-list" class="px-4 py-2 rounded-xl h-error-soft border text-sm font-medium">Delete List</button>
+            </div>
+          </div>
+        `,
+        onMount: () => {
+          document.getElementById('confirm-delete-list')?.addEventListener('click', () => {
+            const idx = state.lists.findIndex(l => l.id === listId);
+            state.lists = state.lists.filter(l => l.id !== listId);
+            state.googleTaskLinks = state.googleTaskLinks.filter(lk => lk.localListId !== listId && (!lst.googleTaskLinkId || lk.id !== lst.googleTaskLinkId));
+            if (ui.activeListId === listId || !state.lists.some(l => l.id === ui.activeListId)) {
+              ui.activeListId = state.lists[Math.min(Math.max(idx, 0), state.lists.length - 1)]?.id || '';
+            }
+            ui.showCompletedLists = false;
+            commitState(true);
+            if (API_BASE) { clearTimeout(saveTimer); pushStateToServer(); }
+            closeModal();
+            render();
+            showToast(`Deleted "${lst.name}"`);
+          });
+        }
+      });
+    }
+
     function renderListsTab() {
       const activeList = state.lists.find(l => l.id === ui.activeListId) || state.lists[0];
       if (!activeList) {
@@ -5165,6 +5238,7 @@
           </div>
         `;
       }
+      if (ui.activeListId !== activeList.id) ui.activeListId = activeList.id;
       const openItems = activeList.items.filter(i => !i.checked);
       const doneItems = activeList.items.filter(i => i.checked);
 
@@ -5229,6 +5303,9 @@
                   ${activeList.googleTaskLinkId && API_BASE ? `<button type="button" data-sync-google-list="${esc(activeList.googleTaskLinkId)}" class="px-2.5 py-1 rounded-lg border border-[var(--h-border)] hover:bg-[var(--h-subtle)] inline-flex items-center gap-1">${icon('refresh', 'w-3 h-3')} Sync</button>` : ''}
                   ${doneItems.length > 0 ? `<button type="button" data-action="uncheck-all-list" class="px-2.5 py-1 rounded-lg border border-[var(--h-border)] hover:bg-[var(--h-subtle)]">Uncheck All</button>` : ''}
                   ${doneItems.length > 0 ? `<button type="button" data-action="clear-done-list" class="px-2.5 py-1 rounded-lg h-error-soft border">Clear Completed (${doneItems.length})</button>` : ''}
+                  <button type="button" data-del-list="${esc(activeList.id)}" class="px-2.5 py-1 rounded-lg border border-[var(--h-border)] text-[var(--h-muted)] hover:text-[var(--h-error)] hover:border-[#F5CACA] hover:bg-[#FDF0F0] inline-flex items-center gap-1" aria-label="Delete list ${esc(activeList.name)}">
+                    ${icon('trash', 'w-3 h-3')} Delete List
+                  </button>
                 </div>
               </div>
 
@@ -5791,11 +5868,11 @@
           }
           else if (act === 'toggle-completed-list') { ui.showCompletedLists = !ui.showCompletedLists; render(); }
           else if (act === 'clear-done-list') {
-            const lst = state.lists.find(l => l.id === ui.activeListId);
+            const lst = state.lists.find(l => l.id === ui.activeListId) || state.lists[0];
             if (lst) { lst.items = lst.items.filter(i => !i.checked); commitState(); render(); }
           }
           else if (act === 'uncheck-all-list') {
-            const lst = state.lists.find(l => l.id === ui.activeListId);
+            const lst = state.lists.find(l => l.id === ui.activeListId) || state.lists[0];
             if (lst) { lst.items.forEach(i => i.checked = false); commitState(); render(); }
           }
         });
@@ -5942,6 +6019,7 @@
         }
       }));
       document.querySelectorAll('[data-select-list]').forEach(b => b.addEventListener('click', () => { ui.activeListId = b.dataset.selectList; render(); }));
+      document.querySelectorAll('[data-del-list]').forEach(btn => btn.addEventListener('click', () => openDeleteListModal(btn.dataset.delList)));
       document.getElementById('list-add-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const inp = document.getElementById('list-add-input');
@@ -5977,7 +6055,7 @@
         document.getElementById('list-add-input')?.focus();
       });
       document.querySelectorAll('[data-toggle-list-item]').forEach(chk => chk.addEventListener('change', async () => {
-        const lst = state.lists.find(l => l.id === ui.activeListId);
+        const lst = state.lists.find(l => l.id === ui.activeListId) || state.lists[0];
         const item = lst?.items.find(i => i.id === chk.dataset.toggleListItem);
         if (!item) return;
         const nextChecked = !item.checked;
@@ -6007,12 +6085,12 @@
         render();
       }));
       document.querySelectorAll('[data-aisle-select]').forEach(sel => sel.addEventListener('change', () => {
-        const lst = state.lists.find(l => l.id === ui.activeListId);
+        const lst = state.lists.find(l => l.id === ui.activeListId) || state.lists[0];
         const item = lst?.items.find(i => i.id === sel.dataset.aisleSelect);
         if (item) { item.aisle = sel.value; commitState(); render(); }
       }));
       document.querySelectorAll('[data-del-list-item]').forEach(btn => btn.addEventListener('click', async () => {
-        const lst = state.lists.find(l => l.id === ui.activeListId);
+        const lst = state.lists.find(l => l.id === ui.activeListId) || state.lists[0];
         if (!lst) return;
         const itemId = btn.dataset.delListItem;
         if (API_BASE && lst.googleTaskLinkId) {
@@ -6245,6 +6323,7 @@
     }
 
     function updateClock() {
+      syncTodayRollover();
       const now = new Date();
       const timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: state.settings.timeFormat !== '24h' });
       const dateStr = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
@@ -6276,6 +6355,15 @@
         }
       }
     }, 15000);
+
+    if (typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia('(max-width: 1023px)');
+      const onViewportChange = () => {
+        if (ui.tab === 'calendar' && ui.calView === 'week') render();
+      };
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onViewportChange);
+      else if (typeof mq.addListener === 'function') mq.addListener(onViewportChange);
+    }
 
     render();
     initServerSync();
